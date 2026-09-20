@@ -18,21 +18,21 @@ Greenfield Spring Boot app. No domain packages, no persistence, no API beyond th
 - Package style: **package-by-feature** under `dev.kretova.paymentplan`, plus a small shared kernel (`common` / money / errors). Outbound **port** for the payment neighbor lives next to `plan/` (interface), adapter later — not a `payment/` domain package. Scheduler lives at the application edge (e.g. `application/` or `plan` infrastructure), not as a domain entity.
 - **Money:** value object in `common/` — amount + ISO 4217 currency code. v1 accepts currencies whose default fraction digits equal 2, requires a positive amount with at most two decimal places, and normalizes it to scale 2 without silently rounding input. Order, installment, and the collect request to the neighbor all use this type.
 - **Persistence:** real store from day one — **PostgreSQL**, **Flyway** migrations, **Spring Data JPA**. Repositories are adapters behind domain ports. Tests against Postgres (Testcontainers), not a fake in-memory store as the product path. Unique constraint: at most one ACTIVE plan per `order_id`.
-- **Plan statuses:** `DRAFT → ACTIVE | REJECTED`; `ACTIVE → COMPLETED | CANCELLED`. `ACTIVE` is reached only after successful collection of installment #1. `REJECTED` means a sibling offer was not selected. Order expiry does not mutate its plan statuses: DRAFT plans under an EXPIRED Order are historical offers and are not actionable. `CANCELLED` is allowed only for an ACTIVE plan. No `DEFAULTED` or refund statuses in v1.
-- **Installment statuses (v1):** for the first installment of a DRAFT plan, `SCHEDULED → PENDING → PAID | SCHEDULED` (a definite failure is retryable); for an ACTIVE plan, `SCHEDULED | OVERDUE → PENDING → PAID | OVERDUE`; `SCHEDULED | OVERDUE → CANCELLED` when an ACTIVE plan is cancelled. An unknown external outcome stays/re-enters `PENDING` recovery and reuses the same idempotency key. A plan with any `PENDING` installment cannot be cancelled. There is no separate `DUE` status: due-ness is derived from the stored `dueDate`. No `REFUNDED` in v1.
+- **Plan statuses (v1):** `DRAFT → ACTIVE | REJECTED`; `ACTIVE → COMPLETED`. `ACTIVE` is reached only after successful collection of installment #1. `REJECTED` means a sibling offer was not selected. Order expiry does not mutate its plan statuses: DRAFT plans under an EXPIRED Order are historical offers and are not actionable. `CANCELLED` appears only in a future refund flow and is not part of v1.
+- **Installment statuses (v1):** for the first installment of a DRAFT plan, `SCHEDULED → PENDING → PAID | SCHEDULED` (a definite failure is retryable); for an ACTIVE plan, `SCHEDULED | OVERDUE → PENDING → PAID | OVERDUE`. An unknown external outcome stays/re-enters `PENDING` recovery and reuses the same idempotency key. There is no separate `DUE` status: due-ness is derived from the stored `dueDate`. `CANCELLED`/`REFUNDED` installment states belong to the future refund flow.
 - **Schedule policies (v1):** three fixed policies, configured in code: 4 installments every 14 days (“2-month plan”), 4 installments every 28 days (“4-month plan”), and 6 installments every 28 days (“6-month plan”). These are fixed-day intervals, not calendar months. The first installment is due on the order creation date; subsequent due dates are `orderDate + sequence * intervalDays`, so the four biweekly due dates are day 0/14/28/42. Product term labels describe the number of payment periods and are not the elapsed time to the final payment. Draft schedules are immutable after creation.
 - **Business time:** installment due dates are `LocalDate` values calculated in `Europe/Moscow`. Operational timestamps are stored as instants; the collector job runs daily at 02:00 Moscow time.
 
 ## Open
-- No unresolved v1 design choice currently blocks BUILD; CREATIVE documents await joint review.
+- No unresolved v1 design choice blocks BUILD; CREATIVE documents are approved.
 - Refunds (`REFUNDED` / `PARTIALLY_REFUNDED`) — **post-v1**.
 
 ## Constraints we care about
 - Amounts must not drift (cents, rounding on last installment) **for each** proposed plan.
 - Unique rule: ≤1 ACTIVE PaymentPlan per order.
 - Activation requires Order `NEW` and not timed out. Order `EXPIRED` is terminal; its DRAFT plans can be read but never activated.
-- Regular scheduled collecting / overdue applies to ACTIVE plans only; the first-installment activation attempt is the explicit exception for a DRAFT plan. An ACTIVE plan can be cancelled only when it has no `PENDING` installment; its `SCHEDULED` and `OVERDUE` installments then become `CANCELLED`.
-- Refunds are out of v1; do not model reverse collect yet.
+- Regular scheduled collecting / overdue applies to ACTIVE plans only; the first-installment activation attempt is the explicit exception for a DRAFT plan.
+- Refunds and cancellation of an ACTIVE plan are out of v1; do not model reverse collection or cancellation states yet.
 - Installments belong to a plan and are not loaded/saved independently in v1.
 - Status transitions should be explicit (enums + small state machine), not scattered booleans.
 - This service owns the schedule and obligation status, not the money ledger.

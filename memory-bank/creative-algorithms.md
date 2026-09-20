@@ -114,19 +114,10 @@ Every minute, find PENDING rows whose `collectionStartedAt` is older than two mi
 
 For a DRAFT activation attempt, Order lease and installment PENDING state are recovered together.
 
-## 8. Cancel and complete
-
-Cancel transaction:
-
-1. Require plan ACTIVE.
-2. Reject cancellation when any installment is PENDING.
-3. Change SCHEDULED/OVERDUE installments to CANCELLED.
-4. Change plan ACTIVE → CANCELLED.
-5. Leave already PAID installments and Order APPROVED unchanged; refunds are out of v1.
-
-Completion transaction:
+## 8. Complete
 
 - After collection success, if every installment is PAID, change plan ACTIVE → COMPLETED.
+- v1 has no cancellation transition. Cancellation of an ACTIVE plan requires a refund/reversal flow and is deferred.
 
 ## 9. Required algorithm tests
 
@@ -139,4 +130,4 @@ Completion transaction:
 - Two plans cannot collect first installments concurrently for one Order.
 - Lost responses reuse the same collection key.
 - Overlapping due jobs do not double-claim an installment.
-- Cancellation is rejected while any installment is PENDING.
+- ACTIVE plans cannot be cancelled in v1.

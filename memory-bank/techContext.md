@@ -15,7 +15,7 @@
 - Shell: zsh
 
 ## Open technical choices (CREATIVE)
-- No unresolved technical choice is blocking BUILD; the drafted decisions await joint review.
+- None. CREATIVE decisions are approved and do not block BUILD.
 
 ## Decided technical choices
 - Money: value object `Money` (amount + currency) in `common/`

@@ -15,7 +15,7 @@ Workflow: **VAN → PLAN → CREATIVE → BUILD → REFLECT**
 - [x] Joint structure discussion (core domain/structure locked)
 - [x] PLAN: package map, entity list, v1 boundaries
 - [x] CREATIVE draft: architecture (API + persistence mapping) + algorithm (schedule split, collect transitions)
-- [ ] CREATIVE review: jointly validate and approve the two design documents
+- [x] CREATIVE review: jointly validated and approved the two design documents
 - [ ] BUILD: implementation
 - [ ] REFLECT
 
@@ -30,17 +30,16 @@ Workflow: **VAN → PLAN → CREATIVE → BUILD → REFLECT**
 - [ ] On order create, generate **several DRAFT PaymentPlans** (full installment schedules); keep all offers (do not delete).
 - [ ] A NEW Order expires 30 minutes after creation. Before expiry, the user can select any DRAFT and retry its first payment. On timeout Order becomes `EXPIRED`; its plans remain historical `DRAFT` records but cannot be activated.
 - [ ] Selecting a draft immediately claims and attempts its first installment while Order is NEW and the plan remains DRAFT. Success atomically marks the installment `PAID`, Order `APPROVED`, selected plan `ACTIVE`, and sibling drafts `REJECTED`. Failure leaves Order NEW and plans DRAFT and returns the first installment to a retryable state. At most one ACTIVE plan per order.
-- [ ] **Cancel** only an ACTIVE plan with no `PENDING` installment: `ACTIVE → CANCELLED`; `SCHEDULED`/`OVERDUE` installments → `CANCELLED`. Never cancel from DRAFT.
 - [ ] Plan completes when all its installments are `PAID`: `ACTIVE → COMPLETED`.
-- [ ] **Daily job at 02:00 Europe/Moscow** scans ACTIVE plans for due `SCHEDULED`/`OVERDUE` installments and stale `PENDING` attempts. Claim via conditional update to `PENDING`, call the neighbor outside the DB transaction with a stable per-installment `collectionKey`, then finalize. Success → `PAID` + `paidAt` + `externalPaymentId`; failure → `OVERDUE`; retries reuse the same key. Never collect `PAID`/`CANCELLED`.
+- [ ] **Daily job at 02:00 Europe/Moscow** scans ACTIVE plans for due `SCHEDULED`/`OVERDUE` installments and stale `PENDING` attempts. Claim via conditional update to `PENDING`, call the neighbor outside the DB transaction with a stable per-installment `collectionKey`, then finalize. Success → `PAID` + `paidAt` + `externalPaymentId`; failure → `OVERDUE`; retries reuse the same key. Never collect `PAID`.
 - [ ] Generate exactly three immutable DRAFT schedules: 4 × every 14 days, 4 × every 28 days, 6 × every 28 days. The first installment is due on the order creation date; later dates add the fixed interval. Intervals are fixed days, not calendar months.
 - [ ] Read APIs: order, list of plans (history), plan with installments.
 
 ### Out of v1
 - Refunds / REFUNDED / PARTIALLY_REFUNDED
+- Cancellation of any plan; ACTIVE cancellation is introduced only with the future refund flow
 - Customer entity, local Payment aggregate, queue of upcoming payments
 - Real acquiring (neighbor is a port + HTTP client; stub adapter for local/dev)
-- Cancel DRAFT
 - Separate plan-level `AWAITING_PAYMENT` / `APPROVING` status (`DRAFT` + first installment `PENDING` is sufficient)
 
 ### Technical constraints
@@ -61,7 +60,7 @@ Workflow: **VAN → PLAN → CREATIVE → BUILD → REFLECT**
 | `order/domain` | Order aggregate, create use-case | Money |
 | `order/persistence` | `orders` table, JPA adapter | Flyway, Order |
 | `order/api` | REST create/get order | Order + plan offer use-case |
-| `plan/domain` | PaymentPlan, Installment, statuses, schedule factory, confirm/cancel/collect | Order id, Money, collector port |
+| `plan/domain` | PaymentPlan, Installment, statuses, schedule factory, activate/collect/complete | Order id, Money, collector port |
 | `plan/persistence` | `payment_plans`, `installments`, unique ACTIVE | Plan aggregate |
 | `plan/infrastructure` | HTTP `PaymentCollector` + stub | Collector port |
 | Root package / `application/` | Keep `PaymentPlanServiceApplication` in the root package; scheduling/configuration lives in `application/` | Collect use-case |
@@ -121,7 +120,6 @@ FK to plan; loaded with plan aggregate.
 - `GET /orders/{orderId}/plans` — history of offers
 - `GET /payment-plans/{planId}` — plan + installments
 - `POST /payment-plans/{planId}/activate` — select draft and immediately attempt installment #1; the plan becomes ACTIVE only on successful collection
-- `POST /payment-plans/{planId}/cancel` — cancel ACTIVE only
 
 Daily collect is **not** a public “pay now” API. There is no internal job-trigger HTTP endpoint in v1; tests call the use-case directly.
 
@@ -130,7 +128,7 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 
 ## CREATIVE design documents
 - **Architecture:** `memory-bank/creative-architecture.md` — REST resources, domain/JPA mapping, transaction boundaries, repository ports/adapters, HTTP/stub collector wiring, jobs and configuration.
-- **Algorithms:** `memory-bank/creative-algorithms.md` — Money split, fixed schedules, Order expiry, activation lease, first-payment success/failure, idempotent recovery, cancellation and completion.
+- **Algorithms:** `memory-bank/creative-algorithms.md` — Money split, fixed schedules, Order expiry, activation lease, first-payment success/failure, idempotent recovery, and completion.
 - **UI/UX:** not applicable — REST only.
 
 ## Implementation strategy
@@ -156,10 +154,10 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 - [ ] Create drafts with order; confirm; list history
 - [ ] REST as above (without collect)
 
-### Phase 5 — Collect + cancel + complete
+### Phase 5 — Collect + complete
 - [ ] `PaymentCollector` port; stub; optional HTTP adapter
 - [ ] Daily scan job + PENDING/PAID/OVERDUE
-- [ ] Cancel ACTIVE + cascade; COMPLETED when all PAID
+- [ ] Mark plan COMPLETED when all installments are PAID
 - [ ] Unique ACTIVE constraint tests
 
 ### Phase 6 — Hardening
@@ -167,8 +165,8 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 - [ ] README: compose, env, how drafts are configured
 
 ## Testing strategy
-- Unit: Money, split/rounding, Order expiry, status transitions (activate success/failure, cancel, later collection)
-- Integration (Testcontainers): create NEW order+drafts, activation requires successful first collection, retry within 30 minutes, Order expiry leaves plans DRAFT/non-actionable, uniqueness of ACTIVE, job collect with stub collector, cancel cascade
+- Unit: Money, split/rounding, Order expiry, status transitions (activate success/failure, later collection, completion)
+- Integration (Testcontainers): create NEW order+drafts, activation requires successful first collection, retry within 30 minutes, Order expiry leaves plans DRAFT/non-actionable, uniqueness of ACTIVE, job collection, and completion
 - Web: MockMvc on REST (context + testcontainers or `@SpringBootTest`)
 
 ## Challenges and mitigations
@@ -195,11 +193,11 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 ## Checkpoints
 - [x] Requirements verified (from VAN)
 - [x] Components identified
-- [ ] Creative phases completed
+- [x] Creative phases completed
 - [ ] Implementation tested
 - [ ] Documentation updated
 
 ## Current status
-- Phase: CREATIVE
-- Status: CREATIVE documents drafted; awaiting joint review before BUILD
-- Blockers: joint review of the drafted CREATIVE documents. The generated Gradle skeleton is healthy.
+- Phase: CREATIVE complete
+- Status: Ready for BUILD Phase 1
+- Blockers: none. The generated Gradle skeleton is healthy.

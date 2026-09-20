@@ -14,11 +14,11 @@
 - APPROVED means the first installment of the selected plan was collected successfully.
 - EXPIRED means no collection attempt was successfully completed within the checkout window.
 - A collection attempt that started before expiry may finish after the deadline. Success wins; definite failure then expires the Order.
-- APPROVED and EXPIRED are terminal in v1. Cancelling or completing the later plan does not rewrite Order history.
+- APPROVED and EXPIRED are terminal in v1. Completing the later plan does not rewrite Order history.
 
 ### PaymentPlan
 
-`DRAFT → ACTIVE | REJECTED`; `ACTIVE → COMPLETED | CANCELLED`
+`DRAFT → ACTIVE | REJECTED`; `ACTIVE → COMPLETED`
 
 - All three proposed schedules start as DRAFT.
 - Successful first collection makes the selected plan ACTIVE and sibling plans REJECTED.
@@ -28,7 +28,6 @@
 
 - DRAFT activation: `SCHEDULED → PENDING → PAID | SCHEDULED`.
 - Regular ACTIVE collection: `SCHEDULED | OVERDUE → PENDING → PAID | OVERDUE`.
-- ACTIVE cancellation: `SCHEDULED | OVERDUE → CANCELLED`.
 - Unknown external outcomes remain recoverable PENDING attempts and always reuse the same collection key.
 
 ## Components and packages
@@ -71,7 +70,6 @@ dev.kretova.paymentplan
 | GET | `/orders/{orderId}/plans` | All offered plans, including DRAFT history below an expired Order |
 | GET | `/payment-plans/{planId}` | Full schedule and installment statuses |
 | POST | `/payment-plans/{planId}/activate` | Immediately attempt installment #1; no request body in v1 |
-| POST | `/payment-plans/{planId}/cancel` | Cancel an ACTIVE plan when no installment is PENDING |
 
 The activation response is synchronous when the neighbor gives a definite result:
 
@@ -162,5 +160,5 @@ collectorMode = stub (local), http (non-local)
 ## Explicit v1 limits
 
 - The collector uses the customer's default payment instrument known to the neighboring service; this service does not accept or store card/payment-method data.
-- No refunds, partial payments, early payoff, scoring, ledger, broker, or public merchant-grade API.
+- No cancellation, refunds, partial payments, early payoff, scoring, ledger, broker, or public merchant-grade API. Cancellation of an ACTIVE plan is introduced only with the future refund flow.
 - POST `/orders` request idempotency is deferred; it is a documented follow-up, not silently assumed.
