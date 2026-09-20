@@ -1,10 +1,10 @@
 # Active Context
 
 ## Current Focus
-**BUILD Phase 1 complete**: the database platform is wired and verified. Next: Phase 2 — `Money`, domain errors/ids, and the `Clock` port.
+**BUILD Phases 1–2 complete**: the platform and shared domain kernel are verified. Next: Phase 3 — Order domain, persistence migration/adapter, and create/get use-cases.
 
 ## Status
-Level 3. PLAN and CREATIVE complete. BUILD is in progress; platform foundation is complete.
+Level 3. PLAN and CREATIVE complete. BUILD is in progress; platform and shared kernel are complete.
 
 ## Latest Changes
 - Wrote implementation plan: 6 phases, tables, REST sketch, Testcontainers, no refunds in v1.
@@ -22,3 +22,8 @@ Level 3. PLAN and CREATIVE complete. BUILD is in progress; platform foundation i
 - Added environment-driven datasource settings, `compose.yaml` with PostgreSQL 17, empty Flyway V1 baseline, and a full-context Testcontainers smoke test that verifies V1 was applied.
 - Added a Gradle fallback for local Colima sockets when `DOCKER_HOST` is not explicitly configured.
 - Verified `./gradlew test` successfully against a temporary PostgreSQL container on 2026-09-20.
+- Added framework-free `Money`: positive values, exactly two-digit ISO currencies, scale validation without rounding, exact minor-unit conversion, and same-currency addition.
+- Added typed UUID ids for Order, PaymentPlan, and Installment; added validated external `CustomerId`.
+- Added stable domain exception categories/codes and an injectable `Clock` port with `SystemClock`.
+- Refined the six-cent rule: it belongs to offer generation, not the reusable Money type, because an individual installment may be one cent.
+- Verified all 12 tests (11 unit + 1 PostgreSQL integration) with `./gradlew clean test` on 2026-09-20.

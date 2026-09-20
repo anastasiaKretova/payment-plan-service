@@ -4,7 +4,7 @@
 A home educational Kotlin service (`payment-plan-service`) that models a simplified BNPL flow: a customer buys now, the service builds a payment schedule, and then tracks whether each installment is paid on time.
 
 ## Goal of the current phase
-BUILD Phase 1 is complete. Next: Phase 2 shared kernel (`Money`, domain errors/ids, and time port).
+BUILD Phases 1–2 are complete. Next: Phase 3 Order domain and persistence.
 
 ## Non-goals (v1, unless we reopen them)
 - Real acquiring / card charging

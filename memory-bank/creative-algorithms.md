@@ -7,7 +7,7 @@
 3. Require amount `> 0` and `scale <= 2`; reject excessive precision instead of rounding it.
 4. Normalize accepted amounts to scale 2.
 5. Convert to exact integer minor units for schedule splitting.
-6. Require at least six minor units because v1 always builds a six-installment offer and every installment must be positive.
+6. `Money` itself accepts any positive amount from one minor unit. The order-offer use-case separately requires at least six minor units because v1 always builds a six-installment offer and every installment must be positive.
 
 All arithmetic between Money values requires identical currencies.
 
@@ -23,12 +23,13 @@ Fixed policies:
 
 For each policy:
 
-1. Convert order creation instant to `LocalDate` in `Europe/Moscow`; this is installment #1 due date.
-2. For zero-based index `i`, calculate `dueDate = purchaseDate + i * intervalDays`.
-3. Calculate `base = totalMinor / count` and `remainder = totalMinor % count`.
-4. Give `base` to every installment except the last.
-5. Give `base + remainder` to the last installment.
-6. Assert every installment is positive and their sum equals Order Money exactly.
+1. Before generating offers, require the total to contain at least six minor units (the largest installment count).
+2. Convert order creation instant to `LocalDate` in `Europe/Moscow`; this is installment #1 due date.
+3. For zero-based index `i`, calculate `dueDate = purchaseDate + i * intervalDays`.
+4. Calculate `base = totalMinor / count` and `remainder = totalMinor % count`.
+5. Give `base` to every installment except the last.
+6. Give `base + remainder` to the last installment.
+7. Assert every installment is positive and their sum equals Order Money exactly.
 
 Example: `100.00 / 6` becomes `16.66 × 5 + 16.70`.
 

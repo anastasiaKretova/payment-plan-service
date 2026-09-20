@@ -91,6 +91,7 @@ dev.kretova.paymentplan
   common/
     money/
     error/
+    id/
     time/               # Clock
   order/
     domain/
@@ -140,9 +141,9 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 - [x] Empty Flyway baseline + Testcontainers smoke test that starts the full context against PostgreSQL and verifies migration V1
 
 ### Phase 2 — Kernel
-- [ ] `Money` + tests (same currency only, scale)
-- [ ] Domain errors / ids
-- [ ] `Clock` port
+- [x] `Money` + tests (positive, two-decimal ISO currency, exact minor units, same-currency arithmetic)
+- [x] Domain errors and typed ids (`OrderId`, `PaymentPlanId`, `InstallmentId`, `CustomerId`)
+- [x] `Clock` port and system implementation
 
 ### Phase 3 — Order
 - [ ] Order domain + `orders` table + repository port/adapter
@@ -199,5 +200,5 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 
 ## Current status
 - Phase: BUILD
-- Status: Phase 1 complete; ready for Phase 2 (shared kernel)
+- Status: Phases 1–2 complete; ready for Phase 3 (Order)
 - Blockers: none. The generated Gradle skeleton is healthy.

@@ -13,12 +13,15 @@
 - BUILD Phase 1: JPA/Flyway/PostgreSQL/Testcontainers dependencies and configuration
 - BUILD Phase 1: local PostgreSQL Compose service and Flyway V1 baseline
 - BUILD Phase 1: full Spring context verified against temporary PostgreSQL with `./gradlew test` on 2026-09-20
+- BUILD Phase 2: framework-free Money, typed ids, domain error hierarchy, and Clock port
+- BUILD Phase 2: 11 kernel unit tests; full suite of 12 tests passes on 2026-09-20
+- Design refinement: six-minor-unit minimum belongs to six-part offer generation, while Money accepts any positive amount from one minor unit
 
 ## In progress
-- BUILD; ready to start Phase 2 shared kernel
+- BUILD; ready to start Phase 3 Order
 
 ## Not started
-- BUILD Phases 2–6 (domain kernel, order, plans/API, collection job, hardening)
+- BUILD Phases 3–6 (order, plans/API, collection job, hardening)
 
 ## Next
-Start BUILD Phase 2: implement `Money` with unit tests, domain errors/ids, and the time port.
+Start BUILD Phase 3: implement Order domain, `orders` migration/repository adapter, and create/get use-cases.
