@@ -1,0 +1,21 @@
+# Product Context
+
+## User-facing idea
+Someone starts a **NEW Order** and receives several DRAFT payment plans for 30 minutes. Selecting a draft immediately attempts its first installment while Order stays NEW and the plan stays DRAFT. Only successful collection changes Order to `APPROVED`, activates the selected plan, and rejects sibling offers. Failed first payment leaves the Order NEW and offers retryable. If time runs out, Order becomes `EXPIRED`; its DRAFT plans remain as non-actionable offer history. An ACTIVE plan can later become `COMPLETED` or `CANCELLED`; a daily job handles later due installments and retries.
+
+## Core vocabulary
+- **Order** — own aggregate in `order/`: purchase attempt to be paid in parts (amount, currency, `customerId`, created/expiry timestamps). `NEW → APPROVED` only after the first collection succeeds; otherwise `NEW → EXPIRED` after 30 minutes. Plan points at `orderId`. No Customer entity in v1.
+- **PaymentPlan** — one proposed or selected schedule. Many per order; at most one ACTIVE. `DRAFT → ACTIVE` only after successful first collection; sibling offers become `REJECTED`. Plans beneath an EXPIRED Order stay DRAFT for history but cannot be selected. `ACTIVE → COMPLETED | CANCELLED`. Lives in `plan/`.
+- **Installment** — one row of a plan’s schedule: amount, due date, status. Obligation, not a money movement. On successful collection: `PAID`, `paidAt`, `externalPaymentId`.
+- **Payment neighbor** — external service we **call** to collect N; it reports success/failure. No local Payment entity.
+- **SchedulePolicy** — one of three fixed v1 offers: 4 payments every 14 days, 4 payments every 28 days, or 6 payments every 28 days. The first payment is due on the purchase date. “2/4/6 months” are product labels; the domain uses fixed-day intervals and the final payment therefore occurs one interval before the nominal period count ends.
+- **Money** — shared value object: positive amount + ISO 4217 currency (`common/`). v1 supports currencies with two fraction digits and rejects excessive input precision.
+- **Customer** — deferred; only `customerId` on the order.
+
+## Success for the learning project
+Clear domain boundaries, testable rules (e.g. sum of installments equals order amount on every draft), history of offers, and a package layout that can grow without a rewrite.
+
+## Time convention
+- Due dates are calculated using the `Europe/Moscow` business zone.
+- The automatic collection scan runs daily at 02:00 Moscow time, chosen as a low-activity window for this learning scenario.
+- Schedule intervals are exactly 14 or 28 days; calendar-month arithmetic is intentionally out of v1.
