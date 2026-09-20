@@ -7,6 +7,7 @@
 - CREATIVE decision: Order lifecycle is NEW → APPROVED | EXPIRED; plans have no waiting/expiry status and become ACTIVE only after successful first collection
 - CREATIVE architecture and algorithm documents drafted
 - Generated skeleton verified with `./gradlew test` on 2026-09-03
+- Git initialized; private GitHub repository published at `anastasiaKretova/payment-plan-service`
 
 ## In progress
 - Joint review of `creative-architecture.md` and `creative-algorithms.md`
@@ -15,4 +16,4 @@
 - BUILD (Gradle JPA/Flyway, domain, API, job)
 
 ## Next
-Approve or amend the CREATIVE drafts, then start BUILD with Git initialization and the platform dependencies.
+Approve or amend the CREATIVE drafts, then start BUILD with the platform dependencies.

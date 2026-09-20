@@ -136,7 +136,7 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 ## Implementation strategy
 
 ### Phase 1 — Platform
-- [ ] Initialize Git and commit the generated skeleton before AI-assisted code changes
+- [x] Initialize Git, commit the generated skeleton, and publish private GitHub repository
 - [ ] Gradle: JPA, Flyway, Postgres, Testcontainers, scheduling
 - [ ] `docker-compose` Postgres
 - [ ] Flyway baseline empty + Testcontainers slice test that context starts

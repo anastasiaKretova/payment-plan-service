@@ -32,3 +32,4 @@
 - Concurrency: technical activation lease on Order, conditional installment claims, two-minute stale-PENDING recovery, and no open DB transaction during network calls.
 - Expiry: transactional time check on every activation plus minute cleanup for NEW Orders without an activation lease.
 - Existing skeleton: Boot 4.1.1, Kotlin 2.3.21, Java 21, webmvc, validation, actuator
+- Source control: private GitHub repository `https://github.com/anastasiaKretova/payment-plan-service`, default branch `main`

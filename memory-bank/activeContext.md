@@ -15,3 +15,4 @@ Level 3. Planning done. CREATIVE documents drafted; BUILD waits for joint review
 - Kept `PaymentPlanServiceApplication` in the root package for component scanning.
 - Tech validation: `./gradlew test` passed on the generated skeleton on 2026-09-03.
 - Added CREATIVE architecture and algorithm documents covering API, persistence, activation lease, first payment, expiry, idempotent collection, jobs, cancellation, and tests.
+- Initialized Git and published the current project to the private GitHub repository `anastasiaKretova/payment-plan-service`; local `main` tracks `origin/main`.
