@@ -117,7 +117,7 @@ For a DRAFT activation attempt, Order lease and installment PENDING state are re
 ## 8. Complete
 
 - After collection success, if every installment is PAID, change plan ACTIVE → COMPLETED.
-- v1 has no cancellation transition. Cancellation of an ACTIVE plan requires a refund/reversal flow and is deferred.
+- v1 has no cancellation transition. Post-v1, DRAFT may transition to CANCELLED after anti-fraud/business rejection; ACTIVE may transition to CANCELLED only through a refund/reversal flow.
 
 ## 9. Required algorithm tests
 

@@ -4,7 +4,7 @@
 A home educational Kotlin service (`payment-plan-service`) that models a simplified BNPL flow: a customer buys now, the service builds a payment schedule, and then tracks whether each installment is paid on time.
 
 ## Goal of the current phase
-PLAN and CREATIVE are complete. Next: BUILD Phase 1.
+BUILD Phase 1 is complete. Next: Phase 2 shared kernel (`Money`, domain errors/ids, and time port).
 
 ## Non-goals (v1, unless we reopen them)
 - Real acquiring / card charging
@@ -16,4 +16,4 @@ PLAN and CREATIVE are complete. Next: BUILD Phase 1.
 - Customer profile / CRM entity
 - Local payment ledger / Payment aggregate (collection is outsourced; we only track obligation status)
 - Refunds / REFUNDED / PARTIALLY_REFUNDED (later overlay)
-- Cancelling any plan in v1; cancellation of an ACTIVE plan is introduced only together with refunds
+- Cancelling any plan in v1. Future `DRAFT → CANCELLED` may represent anti-fraud/business rejection; future `ACTIVE → CANCELLED` requires refund/reversal

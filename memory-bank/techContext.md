@@ -5,9 +5,13 @@
 - Java 21 toolchain
 - Starters: webmvc, validation, actuator
 - Jackson Kotlin module
+- Spring Data JPA, Flyway PostgreSQL, PostgreSQL JDBC driver
+- Spring Boot Testcontainers and Testcontainers PostgreSQL/JUnit Jupiter
 - Package: `dev.kretova.paymentplan`
-- No database starter yet (to add: JPA, Flyway, Postgres driver)
-- Skeleton app only (`PaymentPlanServiceApplication`)
+- Datasource defaults to local PostgreSQL at `localhost:5432/payment_plan`; `DB_URL`, `DB_USER`, and `DB_PASSWORD` override it
+- `compose.yaml` provides local PostgreSQL 17; Testcontainers provides isolated PostgreSQL 17 for integration tests
+- Flyway owns the schema; Hibernate is configured with `ddl-auto=validate`
+- Domain/application implementation has not started yet (`PaymentPlanServiceApplication` plus platform setup only)
 
 ## Platform
 - OS: macOS (darwin 25.3.0)
@@ -33,3 +37,5 @@
 - Expiry: transactional time check on every activation plus minute cleanup for NEW Orders without an activation lease.
 - Existing skeleton: Boot 4.1.1, Kotlin 2.3.21, Java 21, webmvc, validation, actuator
 - Source control: private GitHub repository `https://github.com/anastasiaKretova/payment-plan-service`, default branch `main`
+- Colima compatibility: Gradle tests use its local Docker socket as a fallback only when `DOCKER_HOST` is absent and the socket exists
+- Future-only status semantics: DRAFT may transition to CANCELLED after anti-fraud/business rejection; ACTIVE may transition to CANCELLED only through refund/reversal. v1 implements neither cancellation path.

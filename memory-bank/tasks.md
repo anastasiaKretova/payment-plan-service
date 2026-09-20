@@ -37,7 +37,7 @@ Workflow: **VAN → PLAN → CREATIVE → BUILD → REFLECT**
 
 ### Out of v1
 - Refunds / REFUNDED / PARTIALLY_REFUNDED
-- Cancellation of any plan; ACTIVE cancellation is introduced only with the future refund flow
+- Plan cancellation transitions: `DRAFT → CANCELLED` may be used by a future anti-fraud/business rejection flow; `ACTIVE → CANCELLED` is introduced only with a future refund/reversal flow
 - Customer entity, local Payment aggregate, queue of upcoming payments
 - Real acquiring (neighbor is a port + HTTP client; stub adapter for local/dev)
 - Separate plan-level `AWAITING_PAYMENT` / `APPROVING` status (`DRAFT` + first installment `PENDING` is sufficient)
@@ -55,7 +55,7 @@ Workflow: **VAN → PLAN → CREATIVE → BUILD → REFLECT**
 | Component | Changes | Depends on |
 |---|---|---|
 | Gradle / `application.properties` | JPA, Flyway, Postgres, Testcontainers; datasource + flyway config | — |
-| `docker-compose.yml` | Postgres for local run | — |
+| `compose.yaml` | Postgres for local run | — |
 | `common/` | `Money`, ids, domain errors, clock port | — |
 | `order/domain` | Order aggregate, create use-case | Money |
 | `order/persistence` | `orders` table, JPA adapter | Flyway, Order |
@@ -135,9 +135,9 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 
 ### Phase 1 — Platform
 - [x] Initialize Git, commit the generated skeleton, and publish private GitHub repository
-- [ ] Gradle: JPA, Flyway, Postgres, Testcontainers, scheduling
-- [ ] `docker-compose` Postgres
-- [ ] Flyway baseline empty + Testcontainers slice test that context starts
+- [x] Gradle: JPA, Flyway, Postgres, Testcontainers; scheduling support is already available through Spring Context
+- [x] `compose.yaml` PostgreSQL 17 for local run
+- [x] Empty Flyway baseline + Testcontainers smoke test that starts the full context against PostgreSQL and verifies migration V1
 
 ### Phase 2 — Kernel
 - [ ] `Money` + tests (same currency only, scale)
@@ -178,7 +178,7 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 | One ACTIVE | Partial unique index in Flyway + domain check |
 | Neighbor absent locally | Stub collector (success/fail by config) |
 | Rounding last installment | Split integer minor units; remainder on last row; test sum = order amount |
-| Boot 4 / Flyway artifact names | Use Boot BOM; verify at BUILD |
+| Boot 4 / Flyway artifact names | Verified in Phase 1: use `spring-boot-starter-flyway` plus `flyway-database-postgresql` |
 
 ## Documentation plan
 - [ ] README: run Postgres, env vars, neighbor stub
@@ -187,17 +187,17 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 
 ## Creative phases required
 - [ ] UI/UX Design — **No**
-- [x] Architecture Design — documented; awaiting joint review
-- [x] Algorithm Design — documented; awaiting joint review
+- [x] Architecture Design — documented and jointly approved
+- [x] Algorithm Design — documented and jointly approved
 
 ## Checkpoints
 - [x] Requirements verified (from VAN)
 - [x] Components identified
 - [x] Creative phases completed
 - [ ] Implementation tested
-- [ ] Documentation updated
+- [x] Memory Bank updated through BUILD Phase 1
 
 ## Current status
-- Phase: CREATIVE complete
-- Status: Ready for BUILD Phase 1
+- Phase: BUILD
+- Status: Phase 1 complete; ready for Phase 2 (shared kernel)
 - Blockers: none. The generated Gradle skeleton is healthy.

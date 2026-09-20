@@ -23,6 +23,7 @@
 - All three proposed schedules start as DRAFT.
 - Successful first collection makes the selected plan ACTIVE and sibling plans REJECTED.
 - Order expiry leaves its plans DRAFT for historical display, but application rules make them non-actionable.
+- Post-v1, `DRAFT → CANCELLED` may represent anti-fraud/business rejection and `ACTIVE → CANCELLED` may represent a refund/reversal outcome. Neither transition is part of the v1 state machine.
 
 ### Installment
 
@@ -160,5 +161,5 @@ collectorMode = stub (local), http (non-local)
 ## Explicit v1 limits
 
 - The collector uses the customer's default payment instrument known to the neighboring service; this service does not accept or store card/payment-method data.
-- No cancellation, refunds, partial payments, early payoff, scoring, ledger, broker, or public merchant-grade API. Cancellation of an ACTIVE plan is introduced only with the future refund flow.
+- No cancellation, refunds, partial payments, early payoff, scoring, ledger, broker, or public merchant-grade API. Future DRAFT cancellation belongs to anti-fraud/business rejection; future ACTIVE cancellation belongs to refund/reversal.
 - POST `/orders` request idempotency is deferred; it is a documented follow-up, not silently assumed.
