@@ -7,6 +7,9 @@ import dev.kretova.paymentplan.order.domain.CustomerId
 import dev.kretova.paymentplan.order.domain.Order
 import dev.kretova.paymentplan.order.domain.OrderId
 import dev.kretova.paymentplan.order.domain.OrderRepository
+import dev.kretova.paymentplan.plan.domain.PaymentPlan
+import dev.kretova.paymentplan.plan.domain.PaymentPlanFactory
+import dev.kretova.paymentplan.plan.domain.PaymentPlanRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
@@ -17,13 +20,20 @@ data class CreateOrderCommand(
 	val currency: String,
 )
 
+data class CreatedOrder(
+	val order: Order,
+	val plans: List<PaymentPlan>,
+)
+
 @Service
 class CreateOrderService(
 	private val orderRepository: OrderRepository,
+	private val paymentPlanRepository: PaymentPlanRepository,
+	private val paymentPlanFactory: PaymentPlanFactory,
 	private val clock: Clock,
 ) {
 	@Transactional
-	fun execute(command: CreateOrderCommand): Order {
+	fun execute(command: CreateOrderCommand): CreatedOrder {
 		val money = Money.of(command.amount, command.currency)
 		if (money.minorUnits < MINIMUM_ORDER_MINOR_UNITS) {
 			throw DomainValidationException(
@@ -39,7 +49,11 @@ class CreateOrderService(
 			createdAt = clock.now(),
 		)
 
-		return orderRepository.save(order)
+		val savedOrder = orderRepository.save(order)
+		val plans = paymentPlanFactory.createDrafts(savedOrder)
+		paymentPlanRepository.saveAll(plans)
+
+		return CreatedOrder(savedOrder, plans)
 	}
 
 	private companion object {

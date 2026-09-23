@@ -4,6 +4,8 @@ import dev.kretova.paymentplan.order.application.CreateOrderCommand
 import dev.kretova.paymentplan.order.application.CreateOrderService
 import dev.kretova.paymentplan.order.application.GetOrderService
 import dev.kretova.paymentplan.order.domain.OrderStatus
+import dev.kretova.paymentplan.plan.application.GetPaymentPlanService
+import dev.kretova.paymentplan.plan.application.ListOrderPlansService
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -26,6 +28,12 @@ class PaymentPlanServiceApplicationTests {
 
 	@Autowired
 	private lateinit var getOrderService: GetOrderService
+
+	@Autowired
+	private lateinit var listOrderPlansService: ListOrderPlansService
+
+	@Autowired
+	private lateinit var getPaymentPlanService: GetPaymentPlanService
 
 	companion object {
 		@Container
@@ -54,14 +62,19 @@ class PaymentPlanServiceApplicationTests {
 			),
 		)
 
-		val loaded = getOrderService.execute(created.id)
+		val loaded = getOrderService.execute(created.order.id)
+		val plans = listOrderPlansService.execute(created.order.id)
+		val loadedPlan = getPaymentPlanService.execute(plans.first().id)
 
-		assertEquals(created.id, loaded.id)
+		assertEquals(created.order.id, loaded.id)
 		assertEquals("customer-integration-test", loaded.customerId.value)
 		assertEquals(BigDecimal("1200.00"), loaded.money.amount)
 		assertEquals(OrderStatus.NEW, loaded.status)
-		assertEquals(created.createdAt, loaded.createdAt)
-		assertEquals(created.expiresAt, loaded.expiresAt)
+		assertEquals(created.order.createdAt, loaded.createdAt)
+		assertEquals(created.order.expiresAt, loaded.expiresAt)
+		assertEquals(3, plans.size)
+		assertEquals(plans.first().id, loadedPlan.id)
+		assertEquals(plans.first().scheduleType.installmentCount, loadedPlan.installments.size)
 	}
 
 }

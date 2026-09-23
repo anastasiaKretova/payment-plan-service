@@ -1,0 +1,72 @@
+package dev.kretova.paymentplan.plan.domain
+
+import dev.kretova.paymentplan.common.error.DomainValidationException
+import dev.kretova.paymentplan.order.domain.OrderId
+
+class PaymentPlan private constructor(
+	val id: PaymentPlanId,
+	val orderId: OrderId,
+	val scheduleType: SchedulePolicy,
+	val status: PaymentPlanStatus,
+	installments: List<Installment>,
+) {
+	val installments: List<Installment> = installments.toList()
+
+	companion object {
+		fun draft(
+			id: PaymentPlanId,
+			orderId: OrderId,
+			scheduleType: SchedulePolicy,
+			installments: List<Installment>,
+		): PaymentPlan {
+			validateSchedule(scheduleType, installments)
+			return PaymentPlan(id, orderId, scheduleType, PaymentPlanStatus.DRAFT, installments)
+		}
+
+		fun restore(
+			id: PaymentPlanId,
+			orderId: OrderId,
+			scheduleType: SchedulePolicy,
+			status: PaymentPlanStatus,
+			installments: List<Installment>,
+		): PaymentPlan {
+			validateSchedule(scheduleType, installments)
+			return PaymentPlan(id, orderId, scheduleType, status, installments)
+		}
+
+		private fun validateSchedule(scheduleType: SchedulePolicy, installments: List<Installment>) {
+			if (installments.size != scheduleType.installmentCount) {
+				throw DomainValidationException(
+					code = "INVALID_INSTALLMENT_COUNT",
+					message = "Plan ${scheduleType.name} must contain ${scheduleType.installmentCount} installments",
+				)
+			}
+
+			val expectedSequence = 1..scheduleType.installmentCount
+			if (installments.map(Installment::sequenceNumber) != expectedSequence.toList()) {
+				throw DomainValidationException(
+					code = "INVALID_INSTALLMENT_SEQUENCE",
+					message = "Installments must have an uninterrupted sequence starting at 1",
+				)
+			}
+
+			val firstDueDate = installments.first().dueDate
+			val expectedDueDates = (0..<scheduleType.installmentCount).map { index ->
+				firstDueDate.plusDays(index * scheduleType.intervalDays)
+			}
+			if (installments.map(Installment::dueDate) != expectedDueDates) {
+				throw DomainValidationException(
+					code = "INVALID_INSTALLMENT_DATES",
+					message = "Installment dates must follow the ${scheduleType.intervalDays}-day schedule interval",
+				)
+			}
+
+			if (installments.map { installment -> installment.money.currencyCode }.distinct().size != 1) {
+				throw DomainValidationException(
+					code = "INSTALLMENT_CURRENCY_MISMATCH",
+					message = "All plan installments must use the same currency",
+				)
+			}
+		}
+	}
+}

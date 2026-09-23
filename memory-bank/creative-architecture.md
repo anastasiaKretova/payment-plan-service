@@ -70,7 +70,7 @@ dev.kretova.paymentplan
 | GET | `/orders/{orderId}` | Order state, computed expiry, and money; selected plan is derived from plan data when needed |
 | GET | `/orders/{orderId}/plans` | All offered plans, including DRAFT history below an expired Order |
 | GET | `/payment-plans/{planId}` | Full schedule and installment statuses |
-| POST | `/payment-plans/{planId}/activate` | Immediately attempt installment #1; no request body in v1 |
+| POST | `/payment-plans/{planId}/activate` | Phase 5: immediately attempt installment #1; no request body in v1 |
 
 The activation response is synchronous when the neighbor gives a definite result:
 
@@ -82,6 +82,8 @@ The activation response is synchronous when the neighbor gives a definite result
 - `202 Accepted` with `PAYMENT_RESULT_PENDING`: external result is unknown; recovery continues using the same idempotency key.
 
 API errors use a stable body: `code`, `message`, `timestamp`, optional `details`.
+
+The REST layer is contract-first. A committed OpenAPI document is the source of truth; Gradle generates request/response models and server interfaces, and handwritten controllers implement those interfaces and map generated API types to the domain. Generated sources are build output and are never edited manually. Generation guarantees structural agreement with the contract; business semantics remain protected by domain rules and tests.
 
 ## Neighbor contract
 
@@ -117,21 +119,32 @@ PaymentCollector.collect(
 
 ### `payment_plans`
 
-`id`, `order_id`, `status`, `policy_code`, `installment_count`, `interval_days`, `created_at`, `version`
+Phase 4: `id`, `order_id`, `status`, `schedule_type`
 
 - Foreign key to orders.
-- Partial unique index: one row with `status = 'ACTIVE'` per `order_id`.
+- Installment count and interval are derived from `schedule_type`; plan creation time is the parent Order time.
+- During Phase 4 only `DRAFT` is implemented. Extend statuses and add the partial unique ACTIVE index together with activation in Phase 5.
 
 ### `installments`
 
-`id`, `plan_id`, `sequence`, `amount NUMERIC(19,2)`, `currency VARCHAR(3)`, `due_date DATE`, `status`, `collection_key`, `collection_started_at`, `paid_at`, `external_payment_id`, `version`
+Phase 4: `id`, `plan_id`, `sequence_number`, `amount NUMERIC(19,2)`, `currency VARCHAR(3)`, `due_date DATE`, `status`
 
 - Unique `(plan_id, sequence)`.
-- Unique `collection_key`.
-- Index `(status, due_date)` for collection scans.
+- During Phase 4 only `SCHEDULED` is implemented. Add collection key/result fields and collection-scan indexes together with the real Phase 5 flow.
 - Plans are aggregate roots; installments are not exposed through an independent repository API.
 
 JPA records store amount and currency as ordinary columns and map them to/from domain `Money`. Do not annotate the domain `Money` value object as a JPA entity or expose JPA records through REST.
+
+### `order_expiration_tasks` (Phase 5)
+
+`order_id`, `execute_at`
+
+- This is a PostgreSQL-backed work queue, not Order business state. `execute_at` is the persisted operational deadline even though the public `expiresAt` value remains derived from Order creation time.
+- Insert the task in the same transaction as the Order. Delete it in the successful approval transaction.
+- Index `execute_at`; workers claim only due rows in bounded batches with `FOR UPDATE SKIP LOCKED`.
+- Expiry uses a conditional `NEW → EXPIRED` update and then removes the task. This keeps duplicate/retried workers harmless and resolves races with approval through database locking and state checks.
+- Do not scan a large portion of `orders`, and do not add an Order expiry-scan index before this worker exists.
+- An external delayed-message broker is unnecessary in v1: it would additionally require transaction-outbox delivery and idempotent handling, while reliable cancellation of an already published delayed message cannot be assumed.
 
 ## Transaction and concurrency boundaries
 
@@ -146,7 +159,7 @@ JPA records store amount and currency as ordinary columns and map them to/from d
 ## Scheduled work
 
 - Due collection: daily at `02:00`, zone `Europe/Moscow`, for ACTIVE-plan SCHEDULED/OVERDUE rows with `dueDate <= today`.
-- Order expiry cleanup: every minute, for NEW Orders whose `createdAt + offerTtl <= now`, excluding an Order whose first installment currently has an in-flight PENDING attempt.
+- Order expiry: every minute, claim due rows from `order_expiration_tasks` in bounded batches. Expire only a still-NEW Order; approval removes its task. The Phase 5 first-payment design must define how an in-flight PENDING result and the deadline race are resolved.
 - PENDING recovery: every minute, for attempts older than a configurable two-minute lease timeout. Retry/reconcile with the same `collectionKey`.
 - No internal HTTP endpoint for manually running jobs in v1; tests invoke application use-cases directly.
 

@@ -6,8 +6,13 @@ import dev.kretova.paymentplan.common.time.Clock
 import dev.kretova.paymentplan.order.domain.Order
 import dev.kretova.paymentplan.order.domain.OrderId
 import dev.kretova.paymentplan.order.domain.OrderRepository
+import dev.kretova.paymentplan.plan.domain.PaymentPlan
+import dev.kretova.paymentplan.plan.domain.PaymentPlanFactory
+import dev.kretova.paymentplan.plan.domain.PaymentPlanId
+import dev.kretova.paymentplan.plan.domain.PaymentPlanRepository
 import java.math.BigDecimal
 import java.time.Instant
+import java.time.ZoneId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -16,12 +21,18 @@ import kotlin.test.assertNull
 class OrderServicesTest {
 	private val now = Instant.parse("2026-09-20T10:00:00Z")
 	private val repository = InMemoryOrderRepository()
-	private val createService = CreateOrderService(repository, Clock { now })
+	private val planRepository = InMemoryPaymentPlanRepository()
+	private val createService = CreateOrderService(
+		orderRepository = repository,
+		paymentPlanRepository = planRepository,
+		paymentPlanFactory = PaymentPlanFactory(ZoneId.of("Europe/Moscow")),
+		clock = Clock { now },
+	)
 	private val getService = GetOrderService(repository)
 
 	@Test
 	fun `creates and saves order using injected clock`() {
-		val order = createService.execute(
+		val result = createService.execute(
 			CreateOrderCommand(
 				customerId = "customer-42",
 				amount = BigDecimal("100.00"),
@@ -29,8 +40,10 @@ class OrderServicesTest {
 			),
 		)
 
-		assertEquals(now, order.createdAt)
-		assertEquals(order, repository.findById(order.id))
+		assertEquals(now, result.order.createdAt)
+		assertEquals(result.order, repository.findById(result.order.id))
+		assertEquals(3, result.plans.size)
+		assertEquals(result.plans, planRepository.findAllByOrderId(result.order.id))
 	}
 
 	@Test
@@ -53,7 +66,7 @@ class OrderServicesTest {
 	fun `get service returns saved order`() {
 		val created = createService.execute(
 			CreateOrderCommand("customer-42", BigDecimal("1.00"), "RUB"),
-		)
+		).order
 
 		assertEquals(created, getService.execute(created.id))
 	}
@@ -66,6 +79,19 @@ class OrderServicesTest {
 
 		assertEquals("ORDER_NOT_FOUND", error.code)
 	}
+}
+
+private class InMemoryPaymentPlanRepository : PaymentPlanRepository {
+	private val plans = mutableMapOf<PaymentPlanId, PaymentPlan>()
+
+	override fun saveAll(plans: List<PaymentPlan>) {
+		plans.forEach { plan -> this.plans[plan.id] = plan }
+	}
+
+	override fun findById(id: PaymentPlanId): PaymentPlan? = plans[id]
+
+	override fun findAllByOrderId(orderId: OrderId): List<PaymentPlan> =
+		plans.values.filter { plan -> plan.orderId == orderId }
 }
 
 private class InMemoryOrderRepository : OrderRepository {

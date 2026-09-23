@@ -1,10 +1,10 @@
 # Active Context
 
 ## Current Focus
-**BUILD Phase 3 implemented and tested locally**: Order domain, persistence, and create/get use-cases are ready for user review. Do not commit or push until explicit confirmation. Next implementation phase: Phase 4 — plan drafts and schedules.
+**BUILD Phase 4A is being prepared as a plan-core-only commit**: three DRAFT schedules, persistence, and application services are separate from REST. Phase 4B will replace the handwritten API DTO draft with an OpenAPI-first generated contract. Do not commit or push until explicit confirmation.
 
 ## Status
-Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–2 are committed and Phase 3 is currently uncommitted.
+Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–3 are committed and Phase 4 is currently uncommitted.
 
 ## Latest Changes
 - Wrote implementation plan: 6 phases, tables, REST sketch, Testcontainers, no refunds in v1.
@@ -33,3 +33,13 @@ Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–2 are comm
 - Verified all 18 tests (16 unit + 2 PostgreSQL integration) with `./gradlew clean test` on 2026-09-23.
 - User workflow rule: show tested changes first, then wait for explicit confirmation before every commit/push.
 - During pre-release BUILD, V1 is the evolving initial schema and will receive the remaining base tables. Freeze it at the first shared/long-lived deployment; after that, use append-only migrations.
+- Added feature-local PaymentPlanId and InstallmentId beside their owning domain classes.
+- Added only current Phase 4 states (`DRAFT`, `SCHEDULED`) and only currently used columns; activation/collection states and fields remain Phase 5.
+- Added policies 4×14, 4×28, and 6×28 with Moscow purchase date, fixed-day gaps, exact minor-unit splitting, and remainder on the last installment.
+- Order creation now saves Order plus all three plans atomically in one transaction.
+- A local REST draft covers nested-Money `POST /orders`, `GET /orders/{id}`, `GET /orders/{id}/plans`, and `GET /payment-plans/{id}`, but it is excluded from the first commit and will be converted to generated OpenAPI types before its own commit.
+- Decided that a committed OpenAPI document, not handwritten DTOs, is the REST source of truth; Gradle will generate models and server interfaces.
+- Replaced the planned Order-table expiry scan with a Phase 5 PostgreSQL work queue (`order_expiration_tasks`), created transactionally with the Order and removed on approval. A bounded `SKIP LOCKED` worker will consume only due tasks through an `execute_at` index.
+- Removed the premature `(status, created_at)` Order index and redundant explicit plan/installment FK indexes; the latter lookups are already served by leading columns of unique indexes.
+- Renamed the persisted plan discriminator from unclear `policy_code` to `schedule_type`; the Kotlin aggregate exposes it as `scheduleType`.
+- Verified the exact staged Phase 4A snapshot without REST sources: all 23 tests pass with `./gradlew clean test` on 2026-09-23.

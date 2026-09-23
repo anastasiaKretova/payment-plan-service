@@ -8,4 +8,25 @@ CREATE TABLE orders
     created_at  TIMESTAMPTZ    NOT NULL
 );
 
-CREATE INDEX orders_status_created_at_idx ON orders (status, created_at);
+CREATE TABLE payment_plans
+(
+    id            UUID        PRIMARY KEY,
+    order_id      UUID        NOT NULL REFERENCES orders (id),
+    schedule_type VARCHAR(64) NOT NULL,
+    status        VARCHAR(32) NOT NULL CHECK (status = 'DRAFT'),
+
+    CONSTRAINT payment_plans_order_schedule_type_unique UNIQUE (order_id, schedule_type)
+);
+
+CREATE TABLE installments
+(
+    id              UUID           PRIMARY KEY,
+    plan_id         UUID           NOT NULL REFERENCES payment_plans (id) ON DELETE CASCADE,
+    sequence_number INTEGER        NOT NULL CHECK (sequence_number > 0),
+    amount          NUMERIC(19, 2) NOT NULL CHECK (amount > 0),
+    currency        VARCHAR(3)     NOT NULL,
+    due_date        DATE           NOT NULL,
+    status          VARCHAR(32)    NOT NULL CHECK (status = 'SCHEDULED'),
+
+    CONSTRAINT installments_plan_sequence_unique UNIQUE (plan_id, sequence_number)
+);

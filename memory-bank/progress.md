@@ -23,12 +23,18 @@
 - Removed Order version counter; locking will be revisited with real concurrent status transitions
 - Kept CreateOrderService and GetOrderService separate as one-use-case classes; this is an architecture choice, not Kotlin-specific
 - Replaced the empty V1 baseline and V2 first-table migration with a single pre-release `V1__initial_schema.sql`; remaining base tables will join V1 before it is frozen
+- BUILD Phase 4A implemented locally: plan/installment domain, three schedule policies, exact split, minimal V1 tables, repositories, and read services
+- POST `/orders` uses nested Money and atomically persists Order plus three DRAFT plans
+- Removed the premature Order expiry-scan index; Phase 5 will use a dedicated PostgreSQL-backed expiration-task queue instead of scanning Orders
+- Removed redundant plan/installment lookup indexes because their `(order_id, schedule_type)` and `(plan_id, sequence_number)` unique indexes already support those leading-column lookups
+- Verified the exact REST-free Phase 4A snapshot: all 23 tests pass with `./gradlew clean test` on 2026-09-23
 
 ## In progress
-- Phase 3 awaits user review and explicit approval to commit
+- Preparing Phase 4A as a plan-core-only commit; it remains uncommitted pending explicit approval
+- Phase 4B REST exists as a local draft but must be converted from handwritten DTOs to a committed OpenAPI contract with generated DTOs/server interfaces
 
 ## Not started
-- BUILD Phases 4–6 (plans/API, collection job, hardening)
+- BUILD Phase 4B contract-first REST and Phases 5–6 (activation/expiration/collection and hardening)
 
 ## Next
-After user-approved Phase 3 commit, start Phase 4: PaymentPlan/Installment ids and domain, schedule generation, tables, drafts, and REST.
+Verify the plan core independently, show the exact first-commit boundary, and wait for approval. Then build contract-first REST as a separate commit.
