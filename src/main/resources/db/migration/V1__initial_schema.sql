@@ -1,6 +1,7 @@
 CREATE TABLE orders
 (
     id          UUID           PRIMARY KEY,
+    external_id VARCHAR(255)   NOT NULL,
     customer_id VARCHAR(255)   NOT NULL,
     amount      NUMERIC(19, 2) NOT NULL CHECK (amount >= 1.00),
     currency    VARCHAR(3)     NOT NULL,

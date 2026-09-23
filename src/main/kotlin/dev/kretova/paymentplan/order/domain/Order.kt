@@ -7,6 +7,7 @@ import java.time.Instant
 
 class Order private constructor(
 	val id: OrderId,
+	val externalId: ExternalOrderId,
 	val customerId: CustomerId,
 	val money: Money,
 	val status: OrderStatus,
@@ -32,6 +33,7 @@ class Order private constructor(
 
 		return Order(
 			id = id,
+			externalId = externalId,
 			customerId = customerId,
 			money = money,
 			status = OrderStatus.EXPIRED,
@@ -44,11 +46,13 @@ class Order private constructor(
 
 		fun create(
 			id: OrderId,
+			externalId: ExternalOrderId,
 			customerId: CustomerId,
 			money: Money,
 			createdAt: Instant,
 		): Order = Order(
 			id = id,
+			externalId = externalId,
 			customerId = customerId,
 			money = money,
 			status = OrderStatus.NEW,
@@ -57,10 +61,11 @@ class Order private constructor(
 
 		fun restore(
 			id: OrderId,
+			externalId: ExternalOrderId,
 			customerId: CustomerId,
 			money: Money,
 			status: OrderStatus,
 			createdAt: Instant,
-		): Order = Order(id, customerId, money, status, createdAt)
+		): Order = Order(id, externalId, customerId, money, status, createdAt)
 	}
 }

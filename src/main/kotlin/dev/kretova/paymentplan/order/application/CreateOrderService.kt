@@ -4,6 +4,7 @@ import dev.kretova.paymentplan.common.error.DomainValidationException
 import dev.kretova.paymentplan.common.money.Money
 import dev.kretova.paymentplan.common.time.Clock
 import dev.kretova.paymentplan.order.domain.CustomerId
+import dev.kretova.paymentplan.order.domain.ExternalOrderId
 import dev.kretova.paymentplan.order.domain.Order
 import dev.kretova.paymentplan.order.domain.OrderId
 import dev.kretova.paymentplan.order.domain.OrderRepository
@@ -15,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
 
 data class CreateOrderCommand(
+	val externalId: String,
 	val customerId: String,
 	val amount: BigDecimal,
 	val currency: String,
@@ -44,6 +46,7 @@ class CreateOrderService(
 
 		val order = Order.create(
 			id = OrderId.new(),
+			externalId = ExternalOrderId(command.externalId),
 			customerId = CustomerId(command.customerId),
 			money = money,
 			createdAt = clock.now(),

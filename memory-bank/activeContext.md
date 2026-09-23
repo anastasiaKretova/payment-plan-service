@@ -1,10 +1,10 @@
 # Active Context
 
 ## Current Focus
-**BUILD Phase 4A is being prepared as a plan-core-only commit**: three DRAFT schedules, persistence, and application services are separate from REST. Phase 4B will replace the handwritten API DTO draft with an OpenAPI-first generated contract. Do not commit or push until explicit confirmation.
+**BUILD Phase 4B is complete**: `payment-plan-service.yaml` is the REST source of truth, Gradle generates models and Spring interfaces, and handwritten controllers only implement/map them. Next implementation phase: Phase 5 — activation, expiry queue, and collection.
 
 ## Status
-Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–3 are committed and Phase 4 is currently uncommitted.
+Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–4 are complete.
 
 ## Latest Changes
 - Wrote implementation plan: 6 phases, tables, REST sketch, Testcontainers, no refunds in v1.
@@ -37,9 +37,18 @@ Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–3 are comm
 - Added only current Phase 4 states (`DRAFT`, `SCHEDULED`) and only currently used columns; activation/collection states and fields remain Phase 5.
 - Added policies 4×14, 4×28, and 6×28 with Moscow purchase date, fixed-day gaps, exact minor-unit splitting, and remainder on the last installment.
 - Order creation now saves Order plus all three plans atomically in one transaction.
-- A local REST draft covers nested-Money `POST /orders`, `GET /orders/{id}`, `GET /orders/{id}/plans`, and `GET /payment-plans/{id}`, but it is excluded from the first commit and will be converted to generated OpenAPI types before its own commit.
+- Phase 4B routes are `POST /orders/create`, `GET /orders/{id}`, `GET /orders/{id}/plans`, and `GET /plans/{id}`. The create contract requires the shop's `externalId` alongside `customerId` and nested Money.
 - Decided that a committed OpenAPI document, not handwritten DTOs, is the REST source of truth; Gradle will generate models and server interfaces.
 - Replaced the planned Order-table expiry scan with a Phase 5 PostgreSQL work queue (`order_expiration_tasks`), created transactionally with the Order and removed on approval. A bounded `SKIP LOCKED` worker will consume only due tasks through an `execute_at` index.
 - Removed the premature `(status, created_at)` Order index and redundant explicit plan/installment FK indexes; the latter lookups are already served by leading columns of unique indexes.
 - Renamed the persisted plan discriminator from unclear `policy_code` to `schedule_type`; the Kotlin aggregate exposes it as `scheduleType`.
 - Verified the exact staged Phase 4A snapshot without REST sources: all 23 tests pass with `./gradlew clean test` on 2026-09-23.
+- Committed and pushed Phase 4A as `3d476f9 Add draft payment plans and schedules`.
+- Added OpenAPI Generator 7.25.0 in Boot 4 mode. `src/main/openapi/payment-plan-service.yaml` generates immutable API models and the `OrdersApi`/`PlansApi` interfaces into ignored `build/generated/openapi` before Kotlin compilation.
+- Replaced handwritten request/response DTOs with generated types. Controllers implement the generated interfaces; explicit mapper functions keep the domain independent and map enums exhaustively.
+- The YAML defines nested Money, UUID path parameters, response/error schemas, and current status/schedule enums. Generated output is never edited or committed.
+- Added a stable `INVALID_PATH_PARAMETER` response for malformed UUID paths and expanded MockMvc coverage.
+- Added a MockMvc check proving that Bean Validation constraints are generated from the YAML schema rather than handwritten DTO annotations.
+- Verified the initial contract-first version with 28 tests on 2026-09-23.
+- Added a separate typed `ExternalOrderId` to Order and persisted it as `orders.external_id`; it is exposed by the generated contract but intentionally has no global uniqueness constraint without merchant/shop identity.
+- Verified the refined routes, generated `OrdersApi`/`PlansApi`, external-id persistence, and schema with all 29 tests passing on 2026-09-23.

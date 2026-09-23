@@ -37,7 +37,7 @@ Example: `100.00 / 6` becomes `16.66 × 5 + 16.70`.
 
 One transaction:
 
-1. Validate customer id and Money.
+1. Validate the shop-supplied external order id, customer id, and Money.
 2. Read `now` from injected `Clock`.
 3. Create Order NEW with `createdAt = now`; expose `expiresAt` as the derived value `createdAt + 30 minutes`.
 4. Generate all three immutable DRAFT plans and their installment rows.

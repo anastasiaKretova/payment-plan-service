@@ -4,7 +4,7 @@
 A home educational Kotlin service (`payment-plan-service`) that models a simplified BNPL flow: a customer buys now, the service builds a payment schedule, and then tracks whether each installment is paid on time.
 
 ## Goal of the current phase
-BUILD Phase 4A plan domain/persistence is being prepared as a standalone first commit. Phase 4B REST will be a separate contract-first change using OpenAPI-generated DTOs and server interfaces. Nothing is committed without explicit confirmation.
+BUILD Phases 1–4 are complete. The next phase implements first-payment activation, the PostgreSQL expiration-task queue, and later installment collection.
 
 The pre-release `V1__initial_schema.sql` is the evolving base schema and will include the remaining core tables before its first shared deployment.
 

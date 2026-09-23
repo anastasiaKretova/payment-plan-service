@@ -34,6 +34,7 @@ class OrderServicesTest {
 	fun `creates and saves order using injected clock`() {
 		val result = createService.execute(
 			CreateOrderCommand(
+				externalId = "shop-order-42",
 				customerId = "customer-42",
 				amount = BigDecimal("100.00"),
 				currency = "RUB",
@@ -41,6 +42,7 @@ class OrderServicesTest {
 		)
 
 		assertEquals(now, result.order.createdAt)
+		assertEquals("shop-order-42", result.order.externalId.value)
 		assertEquals(result.order, repository.findById(result.order.id))
 		assertEquals(3, result.plans.size)
 		assertEquals(result.plans, planRepository.findAllByOrderId(result.order.id))
@@ -51,6 +53,7 @@ class OrderServicesTest {
 		val error = assertFailsWith<DomainValidationException> {
 			createService.execute(
 				CreateOrderCommand(
+					externalId = "shop-order-42",
 					customerId = "customer-42",
 					amount = BigDecimal("0.99"),
 					currency = "RUB",
@@ -65,7 +68,12 @@ class OrderServicesTest {
 	@Test
 	fun `get service returns saved order`() {
 		val created = createService.execute(
-			CreateOrderCommand("customer-42", BigDecimal("1.00"), "RUB"),
+			CreateOrderCommand(
+				externalId = "shop-order-42",
+				customerId = "customer-42",
+				amount = BigDecimal("1.00"),
+				currency = "RUB",
+			),
 		).order
 
 		assertEquals(created, getService.execute(created.id))

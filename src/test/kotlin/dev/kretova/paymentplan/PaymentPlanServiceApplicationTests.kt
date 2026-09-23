@@ -56,6 +56,7 @@ class PaymentPlanServiceApplicationTests {
 	fun `creates and reads order through PostgreSQL adapter`() {
 		val created = createOrderService.execute(
 			CreateOrderCommand(
+				externalId = "shop-order-integration-test",
 				customerId = "customer-integration-test",
 				amount = BigDecimal("1200.00"),
 				currency = "RUB",
@@ -67,6 +68,7 @@ class PaymentPlanServiceApplicationTests {
 		val loadedPlan = getPaymentPlanService.execute(plans.first().id)
 
 		assertEquals(created.order.id, loaded.id)
+		assertEquals("shop-order-integration-test", loaded.externalId.value)
 		assertEquals("customer-integration-test", loaded.customerId.value)
 		assertEquals(BigDecimal("1200.00"), loaded.money.amount)
 		assertEquals(OrderStatus.NEW, loaded.status)

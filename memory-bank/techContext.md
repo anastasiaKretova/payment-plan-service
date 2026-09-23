@@ -14,7 +14,8 @@
 - Shared kernel implemented without framework annotations: Money, domain errors, and Clock
 - Order implemented as a framework-free aggregate; its ids live in `order/domain`, while JPA mapping stays in `order/persistence`
 - The evolving pre-release Flyway V1 initial schema creates `orders`; transactional create/get services use the Order repository port and JPA adapter
-- Plan/Installment domain, persistence, schedule factory, and query services are implemented locally in Phase 4A; REST remains a separate uncommitted draft
+- Plan/Installment domain, persistence, schedule factory, and query services are committed in Phase 4A
+- Phase 4B REST is implemented locally: OpenAPI Generator 7.25.0 generates Boot 4 Kotlin models and API interfaces from `src/main/openapi/payment-plan-service.yaml`
 
 ## Platform
 - OS: macOS (darwin 25.3.0)
@@ -52,3 +53,6 @@
 - Phase 4 persistence is intentionally minimal: plan stores id/order/status/schedule type; installment stores id/plan/sequence/money/due-date/status. No derived count/interval/timestamps or future collection fields.
 - V1 currently permits only the implemented `DRAFT` plan and `SCHEDULED` installment states; extend it together with actual Phase 5 transitions before V1 is frozen.
 - Public create request uses nested Money. The REST contract is OpenAPI-first: Gradle generates DTOs and server interfaces, while handwritten adapters map them to the domain. Activation is not exposed until first collection exists.
+- Order keeps two identities separate: service `OrderId` is a UUID and shop `ExternalOrderId` is a required string. `external_id` is not globally unique without a merchant/shop identifier; no premature uniqueness constraint is added.
+- Generated API sources live only under ignored `build/generated/openapi` and are recreated before `compileKotlin`; only the YAML, Gradle configuration, controllers, mappers, handlers, and tests belong in Git.
+- Generated contract enums are mapped explicitly with exhaustive Kotlin `when` expressions instead of name-based string conversion, so domain enum expansion requires a conscious API decision.

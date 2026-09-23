@@ -67,8 +67,18 @@ class OrderTest {
 		assertEquals("INVALID_CUSTOMER_ID", error.code)
 	}
 
+	@Test
+	fun `external order id must not be blank`() {
+		val error = assertFailsWith<DomainValidationException> {
+			ExternalOrderId("  ")
+		}
+
+		assertEquals("INVALID_EXTERNAL_ORDER_ID", error.code)
+	}
+
 	private fun newOrder(): Order = Order.create(
 		id = OrderId.new(),
+		externalId = ExternalOrderId("shop-order-42"),
 		customerId = CustomerId("customer-42"),
 		money = Money.of(BigDecimal("1200.00"), "RUB"),
 		createdAt = createdAt,

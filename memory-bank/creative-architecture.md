@@ -66,11 +66,11 @@ dev.kretova.paymentplan
 
 | Method | Path | Result |
 |---|---|---|
-| POST | `/orders` | Create NEW Order and three DRAFT schedules; return `201` with expiry and plan summaries |
+| POST | `/orders/create` | Create NEW Order from shop `externalId` and three DRAFT schedules; return `201` with expiry and plan summaries |
 | GET | `/orders/{orderId}` | Order state, computed expiry, and money; selected plan is derived from plan data when needed |
 | GET | `/orders/{orderId}/plans` | All offered plans, including DRAFT history below an expired Order |
-| GET | `/payment-plans/{planId}` | Full schedule and installment statuses |
-| POST | `/payment-plans/{planId}/activate` | Phase 5: immediately attempt installment #1; no request body in v1 |
+| GET | `/plans/{planId}` | Full schedule and installment statuses |
+| POST | `/plans/{planId}/activate` | Phase 5: immediately attempt installment #1; no request body in v1 |
 
 The activation response is synchronous when the neighbor gives a definite result:
 
@@ -83,7 +83,7 @@ The activation response is synchronous when the neighbor gives a definite result
 
 API errors use a stable body: `code`, `message`, `timestamp`, optional `details`.
 
-The REST layer is contract-first. A committed OpenAPI document is the source of truth; Gradle generates request/response models and server interfaces, and handwritten controllers implement those interfaces and map generated API types to the domain. Generated sources are build output and are never edited manually. Generation guarantees structural agreement with the contract; business semantics remain protected by domain rules and tests.
+The REST layer is contract-first. `src/main/openapi/payment-plan-service.yaml` is the source of truth; OpenAPI Generator creates request/response models and server interfaces under ignored `build/generated/openapi`, and handwritten controllers implement those interfaces and map generated API types to the domain. Generated sources are build output and are never edited manually. Generation guarantees structural agreement with the contract; business semantics remain protected by domain rules and tests.
 
 ## Neighbor contract
 
@@ -109,8 +109,10 @@ PaymentCollector.collect(
 
 ### `orders`
 
-`id`, `customer_id`, `amount NUMERIC(19,2)`, `currency VARCHAR(3)`, `status`, `created_at`
+`id`, `external_id`, `customer_id`, `amount NUMERIC(19,2)`, `currency VARCHAR(3)`, `status`, `created_at`
 
+- `id` is the service-owned UUID. `external_id` is the order identifier supplied by the shop and is returned through the API.
+- `external_id` is not globally unique in v1 because the model has no shop/merchant identity. A future idempotency constraint must be scoped as `(merchant_id, external_id)` rather than incorrectly rejecting equal identifiers from different shops.
 - `expiresAt` is calculated from `created_at` and the fixed 30-minute TTL.
 - There is no `approved_at`: `APPROVED` already records the business fact required in v1.
 - There is no `selected_plan_id`: the selected plan is derived from plans belonging to the Order.
@@ -179,4 +181,4 @@ collectorMode = stub (local), http (non-local)
 
 - The collector uses the customer's default payment instrument known to the neighboring service; this service does not accept or store card/payment-method data.
 - No cancellation, refunds, partial payments, early payoff, scoring, ledger, broker, or public merchant-grade API. Future DRAFT cancellation belongs to anti-fraud/business rejection; future ACTIVE cancellation belongs to refund/reversal.
-- POST `/orders` request idempotency is deferred; it is a documented follow-up, not silently assumed.
+- POST `/orders/create` request idempotency is deferred; accepting `externalId` does not yet make creation idempotent.

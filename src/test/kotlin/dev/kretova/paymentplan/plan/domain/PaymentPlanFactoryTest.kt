@@ -3,6 +3,7 @@ package dev.kretova.paymentplan.plan.domain
 import dev.kretova.paymentplan.common.error.DomainValidationException
 import dev.kretova.paymentplan.common.money.Money
 import dev.kretova.paymentplan.order.domain.CustomerId
+import dev.kretova.paymentplan.order.domain.ExternalOrderId
 import dev.kretova.paymentplan.order.domain.Order
 import dev.kretova.paymentplan.order.domain.OrderId
 import java.math.BigDecimal
@@ -84,6 +85,7 @@ class PaymentPlanFactoryTest {
 
 	private fun order(amount: BigDecimal): Order = Order.create(
 		id = OrderId.new(),
+		externalId = ExternalOrderId("shop-order-42"),
 		customerId = CustomerId("customer-42"),
 		money = Money.of(amount, "RUB"),
 		createdAt = Instant.parse("2026-09-20T21:30:00Z"),

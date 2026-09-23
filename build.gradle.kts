@@ -4,6 +4,7 @@ plugins {
 	kotlin("plugin.spring") version "2.3.21"
 	id("org.springframework.boot") version "4.1.1"
 	id("io.spring.dependency-management") version "1.1.7"
+	id("org.openapi.generator") version "7.25.0"
 }
 
 group = "dev.kretova"
@@ -18,6 +19,9 @@ java {
 repositories {
 	mavenCentral()
 }
+
+val openApiSpec = layout.projectDirectory.file("src/main/openapi/payment-plan-service.yaml")
+val openApiOutput = layout.buildDirectory.dir("generated/openapi")
 
 dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-actuator")
@@ -43,6 +47,48 @@ kotlin {
 	compilerOptions {
 		freeCompilerArgs.addAll("-Xjsr305=strict", "-Xannotation-default-target=param-property")
 	}
+
+	sourceSets.named("main") {
+		kotlin.srcDir(openApiOutput.map { it.dir("src/main/kotlin") })
+	}
+}
+
+openApiGenerate {
+	generatorName.set("kotlin-spring")
+	inputSpec.set(openApiSpec.asFile.absolutePath)
+	outputDir.set(openApiOutput.get().asFile.absolutePath)
+	apiPackage.set("dev.kretova.paymentplan.generated.api")
+	modelPackage.set("dev.kretova.paymentplan.generated.model")
+	validateSpec.set(true)
+	globalProperties.set(
+		mapOf(
+			"apis" to "",
+			"models" to "",
+			"apiDocs" to "false",
+			"apiTests" to "false",
+			"modelDocs" to "false",
+			"modelTests" to "false",
+		),
+	)
+	configOptions.set(
+		mapOf(
+			"annotationLibrary" to "none",
+			"documentationProvider" to "none",
+			"generateJsonIncludeAnnotations" to "false",
+			"generateJsonSetterNullsAnnotations" to "false",
+			"interfaceOnly" to "true",
+			"requestMappingMode" to "api_interface",
+			"skipDefaultInterface" to "true",
+			"useBeanValidation" to "true",
+			"useResponseEntity" to "false",
+			"useSpringBoot4" to "true",
+			"useTags" to "true",
+		),
+	)
+}
+
+tasks.named("compileKotlin") {
+	dependsOn(tasks.named("openApiGenerate"))
 }
 
 tasks.withType<Test> {

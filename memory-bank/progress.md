@@ -24,17 +24,22 @@
 - Kept CreateOrderService and GetOrderService separate as one-use-case classes; this is an architecture choice, not Kotlin-specific
 - Replaced the empty V1 baseline and V2 first-table migration with a single pre-release `V1__initial_schema.sql`; remaining base tables will join V1 before it is frozen
 - BUILD Phase 4A implemented locally: plan/installment domain, three schedule policies, exact split, minimal V1 tables, repositories, and read services
-- POST `/orders` uses nested Money and atomically persists Order plus three DRAFT plans
+- POST `/orders/create` accepts shop `externalId` plus nested Money and atomically persists Order plus three DRAFT plans
 - Removed the premature Order expiry-scan index; Phase 5 will use a dedicated PostgreSQL-backed expiration-task queue instead of scanning Orders
 - Removed redundant plan/installment lookup indexes because their `(order_id, schedule_type)` and `(plan_id, sequence_number)` unique indexes already support those leading-column lookups
 - Verified the exact REST-free Phase 4A snapshot: all 23 tests pass with `./gradlew clean test` on 2026-09-23
+- Phase 4A committed and pushed as `3d476f9 Add draft payment plans and schedules`
+- BUILD Phase 4B complete: committed YAML is the source of truth; OpenAPI Generator 7.25.0 generates Boot 4 Kotlin models and API interfaces under ignored `build/generated`
+- Controllers implement generated `OrdersApi`/`PlansApi`; handwritten code is limited to domain orchestration, explicit boundary mapping, and exception handling
+- Initial Phase 4B suite passed 28 tests, including five MockMvc contract/behavior tests and a generated-schema validation check
+- Phase 4B refinement in progress: create route moved to `/orders/create`, plan resource shortened to `/plans`, and shop-supplied `externalId` added throughout API/domain/persistence
+- Refined Phase 4B suite: all 29 tests pass, including ExternalOrderId domain validation and PostgreSQL round-trip
 
 ## In progress
-- Preparing Phase 4A as a plan-core-only commit; it remains uncommitted pending explicit approval
-- Phase 4B REST exists as a local draft but must be converted from handwritten DTOs to a committed OpenAPI contract with generated DTOs/server interfaces
+- No implementation work is active; Phase 5 is next
 
 ## Not started
-- BUILD Phase 4B contract-first REST and Phases 5–6 (activation/expiration/collection and hardening)
+- BUILD Phases 5–6 (activation/expiration/collection and hardening)
 
 ## Next
-Verify the plan core independently, show the exact first-commit boundary, and wait for approval. Then build contract-first REST as a separate commit.
+Design the smallest safe concurrency mechanism for first-payment activation, then implement activation together with the PostgreSQL expiration-task queue.

@@ -1,0 +1,272 @@
+openapi: 3.0.3
+info:
+  title: Payment Plan Service API
+  version: 1.0.0
+  description: Creates orders and exposes alternative installment schedules.
+
+tags:
+  - name: Orders
+  - name: Plans
+
+paths:
+  /orders/create:
+    post:
+      tags: [Orders]
+      operationId: createOrder
+      summary: Create an order and its draft payment plans
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrderRequest'
+      responses:
+        '201':
+          description: Order and draft payment plans were created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedOrderResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /orders/{orderId}:
+    parameters:
+      - $ref: '#/components/parameters/OrderId'
+    get:
+      tags: [Orders]
+      operationId: getOrder
+      summary: Get an order
+      responses:
+        '200':
+          description: Order details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /orders/{orderId}/plans:
+    parameters:
+      - $ref: '#/components/parameters/OrderId'
+    get:
+      tags: [Orders]
+      operationId: listOrderPlans
+      summary: List all payment plans offered for an order
+      responses:
+        '200':
+          description: Payment plan summaries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PaymentPlanSummaryResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /plans/{planId}:
+    parameters:
+      - $ref: '#/components/parameters/PaymentPlanId'
+    get:
+      tags: [Plans]
+      operationId: getPaymentPlan
+      summary: Get a payment plan with its installment schedule
+      responses:
+        '200':
+          description: Payment plan details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentPlanResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  parameters:
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    PaymentPlanId:
+      name: planId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    BadRequest:
+      description: Request is invalid
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+    NotFound:
+      description: Resource was not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+
+  schemas:
+    CreateOrderRequest:
+      type: object
+      required: [externalId, customerId, money]
+      properties:
+        externalId:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Order identifier assigned by the shop
+        customerId:
+          type: string
+          minLength: 1
+        money:
+          $ref: '#/components/schemas/Money'
+
+    Money:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount:
+          type: number
+          minimum: 0.01
+          multipleOf: 0.01
+          example: 1200.00
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+          pattern: '^[A-Z]{3}$'
+          example: RUB
+
+    CreatedOrderResponse:
+      type: object
+      required: [order, plans]
+      properties:
+        order:
+          $ref: '#/components/schemas/OrderResponse'
+        plans:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaymentPlanSummaryResponse'
+
+    OrderResponse:
+      type: object
+      required: [id, externalId, customerId, money, status, createdAt, expiresAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        externalId:
+          type: string
+          description: Order identifier assigned by the shop
+        customerId:
+          type: string
+        money:
+          $ref: '#/components/schemas/Money'
+        status:
+          $ref: '#/components/schemas/OrderStatus'
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+
+    PaymentPlanSummaryResponse:
+      type: object
+      required: [id, scheduleType, status, installmentCount]
+      properties:
+        id:
+          type: string
+          format: uuid
+        scheduleType:
+          $ref: '#/components/schemas/ScheduleType'
+        status:
+          $ref: '#/components/schemas/PaymentPlanStatus'
+        installmentCount:
+          type: integer
+          format: int32
+          minimum: 1
+
+    PaymentPlanResponse:
+      type: object
+      required: [id, orderId, scheduleType, status, installments]
+      properties:
+        id:
+          type: string
+          format: uuid
+        orderId:
+          type: string
+          format: uuid
+        scheduleType:
+          $ref: '#/components/schemas/ScheduleType'
+        status:
+          $ref: '#/components/schemas/PaymentPlanStatus'
+        installments:
+          type: array
+          items:
+            $ref: '#/components/schemas/InstallmentResponse'
+
+    InstallmentResponse:
+      type: object
+      required: [id, sequenceNumber, money, dueDate, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        sequenceNumber:
+          type: integer
+          format: int32
+          minimum: 1
+        money:
+          $ref: '#/components/schemas/Money'
+        dueDate:
+          type: string
+          format: date
+        status:
+          $ref: '#/components/schemas/InstallmentStatus'
+
+    ApiErrorResponse:
+      type: object
+      required: [code, message, timestamp]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+
+    OrderStatus:
+      type: string
+      enum: [NEW, APPROVED, EXPIRED]
+
+    PaymentPlanStatus:
+      type: string
+      enum: [DRAFT]
+
+    InstallmentStatus:
+      type: string
+      enum: [SCHEDULED]
+
+    ScheduleType:
+      type: string
+      enum:
+        - PAY_IN_4_BIWEEKLY
+        - PAY_IN_4_FOUR_WEEKLY
+        - PAY_IN_6_FOUR_WEEKLY

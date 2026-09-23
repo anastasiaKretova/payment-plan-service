@@ -26,14 +26,14 @@ Workflow: **VAN → PLAN → CREATIVE → BUILD → REFLECT**
 ## Requirements Analysis
 
 ### Core requirements
-- [x] Create a **NEW Order** (`customerId`, `Money`, `createdAt`; `expiresAt` is computed as `createdAt + 30 minutes`). Order lifecycle: `NEW → APPROVED | EXPIRED`.
+- [x] Create a **NEW Order** (`externalId` supplied by the shop, `customerId`, `Money`, `createdAt`; `expiresAt` is computed as `createdAt + 30 minutes`). Order lifecycle: `NEW → APPROVED | EXPIRED`.
 - [x] On order create, generate **three DRAFT PaymentPlans** (full installment schedules); keep all offers (do not delete).
 - [ ] A NEW Order expires 30 minutes after creation. Before expiry, the user can select any DRAFT and retry its first payment. On timeout Order becomes `EXPIRED`; its plans remain historical `DRAFT` records but cannot be activated.
 - [ ] Selecting a draft immediately claims and attempts its first installment while Order is NEW and the plan remains DRAFT. Success atomically marks the installment `PAID`, Order `APPROVED`, selected plan `ACTIVE`, and sibling drafts `REJECTED`. Failure leaves Order NEW and plans DRAFT and returns the first installment to a retryable state. At most one ACTIVE plan per order.
 - [ ] Plan completes when all its installments are `PAID`: `ACTIVE → COMPLETED`.
 - [ ] **Daily job at 02:00 Europe/Moscow** scans ACTIVE plans for due `SCHEDULED`/`OVERDUE` installments and stale `PENDING` attempts. Claim via conditional update to `PENDING`, call the neighbor outside the DB transaction with a stable per-installment `collectionKey`, then finalize. Success → `PAID` + `paidAt` + `externalPaymentId`; failure → `OVERDUE`; retries reuse the same key. Never collect `PAID`.
 - [x] Generate exactly three immutable DRAFT schedules: 4 × every 14 days, 4 × every 28 days, 6 × every 28 days. The first installment is due on the Moscow order creation date; later dates add the fixed interval. Intervals are fixed days, not calendar months.
-- [ ] Contract-first read APIs: order, list of plans (history), plan with installments.
+- [x] Contract-first read APIs: order, list of plans (history), plan with installments.
 
 ### Out of v1
 - Refunds / REFUNDED / PARTIALLY_REFUNDED
@@ -105,7 +105,7 @@ dev.kretova.paymentplan
 
 ## Proposed tables (logical)
 
-**orders:** `id`, `customer_id`, `amount`, `currency`, `status`, `created_at`. Expiry is derived; approval time, selected/activation plan ids, and speculative optimistic-lock version are not stored.
+**orders:** `id`, `external_id`, `customer_id`, `amount`, `currency`, `status`, `created_at`. `id` is the service UUID; `external_id` is the shop's order identifier and is not globally unique without a shop/merchant identity. Expiry is derived; approval time, selected/activation plan ids, and speculative optimistic-lock version are not stored.
 
 **payment_plans (implemented Phase 4):** `id`, `order_id`, `status`, `schedule_type`. Count and interval are derived from the schedule type; creation time is derived from Order. ACTIVE uniqueness is added only with activation in Phase 5.
 
@@ -115,11 +115,11 @@ dev.kretova.paymentplan
 
 The committed OpenAPI document is the source of truth. Gradle generates DTOs and server interfaces; controllers only implement and map them. Generated files are not edited manually.
 
-- `POST /orders` — nested body `{ customerId, money: { amount, currency } }`; creates NEW order + three DRAFT plans; returns order, computed expiry, and draft summaries
-- `GET /orders/{orderId}` — order summary and selected plan id when approved
+- `POST /orders/create` — nested body `{ externalId, customerId, money: { amount, currency } }`; creates NEW order + three DRAFT plans; returns order, computed expiry, and draft summaries
+- `GET /orders/{orderId}` — order money, status, creation time, and computed expiry
 - `GET /orders/{orderId}/plans` — history of offers
-- `GET /payment-plans/{planId}` — plan + installments
-- `POST /payment-plans/{planId}/activate` — **Phase 5**: select draft and immediately attempt installment #1; the plan becomes ACTIVE only on successful collection
+- `GET /plans/{planId}` — plan + installments
+- `POST /plans/{planId}/activate` — **Phase 5**: select draft and immediately attempt installment #1; the plan becomes ACTIVE only on successful collection
 
 Daily collect is **not** a public “pay now” API. There is no internal job-trigger HTTP endpoint in v1; tests call the use-case directly.
 
@@ -156,12 +156,12 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 - [x] Atomically create three drafts with Order; list history and full schedule
 
 ### Phase 4B — Contract-first REST
-- [ ] Commit OpenAPI specification for nested-Money create/read endpoints and stable error responses
-- [ ] Configure Gradle generation of DTOs and server interfaces; generated output is not handwritten or edited
-- [ ] Make REST controllers implement generated interfaces and map API types to domain types
-- [ ] Keep activation endpoint deferred to Phase 5 because DRAFT cannot become ACTIVE without successful first collection
+- [x] Add OpenAPI specification for nested-Money create/read endpoints and stable error responses
+- [x] Configure Gradle generation of DTOs and server interfaces; generated output is not handwritten or edited
+- [x] Make REST controllers implement generated interfaces and map API types to domain types
+- [x] Keep activation endpoint deferred to Phase 5 because DRAFT cannot become ACTIVE without successful first collection
 
-### Phase 5 — Collect + complete
+### Phase 5 — Activation + expiration + collect + complete
 - [ ] `PaymentCollector` port; stub; optional HTTP adapter
 - [ ] PostgreSQL-backed `order_expiration_tasks`: transactional enqueue/delete, due-time index, bounded `SKIP LOCKED` worker, and approval/expiry race tests
 - [ ] Daily scan job + PENDING/PAID/OVERDUE
@@ -191,7 +191,7 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 ## Documentation plan
 - [ ] README: run Postgres, env vars, neighbor stub
 - [x] Status machines documented in `systemPatterns.md` and CREATIVE documents
-- [ ] OpenAPI document is the public contract and the source for generated server types
+- [x] OpenAPI document is the public contract and the source for generated server types
 
 ## Creative phases required
 - [ ] UI/UX Design — **No**
@@ -207,7 +207,7 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 
 ## Current status
 - Phase: BUILD
-- Status: Phase 4A plan core is prepared locally for a first commit; Phase 4B REST remains separate and will be converted from handwritten DTOs to OpenAPI-generated types. Nothing is committed without explicit approval.
+- Status: Phases 1–4 are complete. Next: Phase 5 activation, expiration, collection, and completion.
 - Blockers: none. The generated Gradle skeleton is healthy.
 
 ## Git workflow
