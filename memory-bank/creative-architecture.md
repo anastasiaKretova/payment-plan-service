@@ -10,7 +10,7 @@
 
 `NEW → APPROVED | EXPIRED`
 
-- Order is created as NEW with `expiresAt = createdAt + 30 minutes`.
+- Order is created as NEW. `expiresAt` is derived from persisted `createdAt + 30 minutes`; it is not stored separately.
 - APPROVED means the first installment of the selected plan was collected successfully.
 - EXPIRED means no collection attempt was successfully completed within the checkout window.
 - A collection attempt that started before expiry may finish after the deadline. Success wins; definite failure then expires the Order.
@@ -67,7 +67,7 @@ dev.kretova.paymentplan
 | Method | Path | Result |
 |---|---|---|
 | POST | `/orders` | Create NEW Order and three DRAFT schedules; return `201` with expiry and plan summaries |
-| GET | `/orders/{orderId}` | Order state, timestamps, money, and selected plan id when approved |
+| GET | `/orders/{orderId}` | Order state, computed expiry, and money; selected plan is derived from plan data when needed |
 | GET | `/orders/{orderId}/plans` | All offered plans, including DRAFT history below an expired Order |
 | GET | `/payment-plans/{planId}` | Full schedule and installment statuses |
 | POST | `/payment-plans/{planId}/activate` | Immediately attempt installment #1; no request body in v1 |
@@ -77,7 +77,7 @@ The activation response is synchronous when the neighbor gives a definite result
 - `200 OK`: first installment PAID, Order APPROVED, chosen plan ACTIVE.
 - `422 Unprocessable Content` with `FIRST_PAYMENT_DECLINED`: Order remains NEW and plan DRAFT; retry is allowed before expiry.
 - `410 Gone` with `ORDER_EXPIRED`: the Order can no longer approve a plan.
-- `409 Conflict` with `ACTIVATION_IN_PROGRESS`: another plan/attempt currently owns the Order activation lease.
+- The exact conflict response for simultaneous activation requests will be fixed together with the Phase 5 concurrency mechanism.
 - `409 Conflict` with `ORDER_ALREADY_APPROVED`: another plan is already active.
 - `202 Accepted` with `PAYMENT_RESULT_PENDING`: external result is unknown; recovery continues using the same idempotency key.
 
@@ -107,9 +107,13 @@ PaymentCollector.collect(
 
 ### `orders`
 
-`id`, `customer_id`, `amount NUMERIC(19,2)`, `currency CHAR(3)`, `status`, `created_at`, `expires_at`, `approved_at`, `selected_plan_id`, `activation_plan_id`, `activation_started_at`, `version`
+`id`, `customer_id`, `amount NUMERIC(19,2)`, `currency VARCHAR(3)`, `status`, `created_at`
 
-`activation_plan_id` and `activation_started_at` form a technical lease. They prevent simultaneous charges for two different DRAFT plans without introducing a business status such as APPROVING.
+- `expiresAt` is calculated from `created_at` and the fixed 30-minute TTL.
+- There is no `approved_at`: `APPROVED` already records the business fact required in v1.
+- There is no `selected_plan_id`: the selected plan is derived from plans belonging to the Order.
+- There are no activation-reservation columns. Concurrency will be designed against the actual Phase 5 flow instead of reserving speculative fields.
+- There is no optimistic-lock `version` in Phase 3. Add a concurrency mechanism only together with the status-changing flow that needs it.
 
 ### `payment_plans`
 
@@ -120,7 +124,7 @@ PaymentCollector.collect(
 
 ### `installments`
 
-`id`, `plan_id`, `sequence`, `amount NUMERIC(19,2)`, `currency CHAR(3)`, `due_date DATE`, `status`, `collection_key`, `collection_started_at`, `paid_at`, `external_payment_id`, `version`
+`id`, `plan_id`, `sequence`, `amount NUMERIC(19,2)`, `currency VARCHAR(3)`, `due_date DATE`, `status`, `collection_key`, `collection_started_at`, `paid_at`, `external_payment_id`, `version`
 
 - Unique `(plan_id, sequence)`.
 - Unique `collection_key`.
@@ -132,17 +136,17 @@ JPA records store amount and currency as ordinary columns and map them to/from d
 ## Transaction and concurrency boundaries
 
 - Never keep a DB transaction open during a network call.
-- Activation claim transaction locks/conditionally updates the NEW Order lease and the selected first installment.
-- Successful activation finalization locks Order and sibling plans, then writes PAID + APPROVED + ACTIVE + REJECTED atomically.
+- Activation claim/finalization still requires a concurrency design that prevents charging two sibling plans. This decision is intentionally open until the payment flow is implemented.
+- Successful activation finalization must write PAID + APPROVED + ACTIVE + REJECTED atomically.
 - The partial unique ACTIVE index is the final database guard; constraint violations become a domain conflict.
-- A definite failure clears the Order lease and restores the DRAFT first installment to SCHEDULED.
-- An unknown result keeps the lease/PENDING state for recovery with the same key.
+- A definite failure restores the DRAFT first installment to SCHEDULED.
+- An unknown result keeps the installment PENDING for recovery with the same key.
 - Later collection uses a conditional installment claim so overlapping job instances cannot both own a row.
 
 ## Scheduled work
 
 - Due collection: daily at `02:00`, zone `Europe/Moscow`, for ACTIVE-plan SCHEDULED/OVERDUE rows with `dueDate <= today`.
-- Order expiry cleanup: every minute, for NEW Orders whose `expiresAt <= now` and which have no activation lease.
+- Order expiry cleanup: every minute, for NEW Orders whose `createdAt + offerTtl <= now`, excluding an Order whose first installment currently has an in-flight PENDING attempt.
 - PENDING recovery: every minute, for attempts older than a configurable two-minute lease timeout. Retry/reconcile with the same `collectionKey`.
 - No internal HTTP endpoint for manually running jobs in v1; tests invoke application use-cases directly.
 

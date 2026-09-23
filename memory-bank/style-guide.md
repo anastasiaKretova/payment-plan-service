@@ -1,6 +1,6 @@
 # Style Guide
 
-- Kotlin idioms: data classes / value classes for money and ids; avoid Java-style anemic beans where a domain type is enough.
+- Kotlin idioms: data/value classes for domain values; typed ids live beside their owning aggregate, not in a global id package. Avoid Java-style anemic beans where a domain type is enough.
 - Amounts go through `Money` (amount + currency) in `common/`, not raw `BigDecimal` at aggregate boundaries.
 - Prefer explicit names (`PaymentPlan`, `Installment`) over vague `Entity` / `Dto` suffixes in domain.
 - Keep Spring annotations at the edges (web, persistence); domain should be testable without a context.

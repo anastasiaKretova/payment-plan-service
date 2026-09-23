@@ -25,13 +25,6 @@ class MoneyTest {
 	}
 
 	@Test
-	fun `adds money in the same currency`() {
-		val result = Money.of(BigDecimal("10.10"), "RUB") + Money.of(BigDecimal("0.90"), "RUB")
-
-		assertEquals(Money.of(BigDecimal("11.00"), "RUB"), result)
-	}
-
-	@Test
 	fun `rejects non-positive amount`() {
 		val error = assertFailsWith<DomainValidationException> {
 			Money.of(BigDecimal.ZERO, "RUB")
@@ -67,12 +60,4 @@ class MoneyTest {
 		assertEquals("INVALID_CURRENCY", error.code)
 	}
 
-	@Test
-	fun `rejects arithmetic with different currencies`() {
-		val error = assertFailsWith<DomainValidationException> {
-			Money.of(BigDecimal("10"), "RUB") + Money.of(BigDecimal("10"), "USD")
-		}
-
-		assertEquals("CURRENCY_MISMATCH", error.code)
-	}
 }

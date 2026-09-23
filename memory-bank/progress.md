@@ -11,17 +11,24 @@
 - Git initialized; private GitHub repository published at `anastasiaKretova/payment-plan-service`
 - Future cancellation semantics clarified: DRAFT may later be cancelled by anti-fraud; ACTIVE only by refund/reversal
 - BUILD Phase 1: JPA/Flyway/PostgreSQL/Testcontainers dependencies and configuration
-- BUILD Phase 1: local PostgreSQL Compose service and Flyway V1 baseline
+- BUILD Phase 1: local PostgreSQL Compose service and Flyway wiring
 - BUILD Phase 1: full Spring context verified against temporary PostgreSQL with `./gradlew test` on 2026-09-20
 - BUILD Phase 2: framework-free Money, typed ids, domain error hierarchy, and Clock port
 - BUILD Phase 2: 11 kernel unit tests; full suite of 12 tests passes on 2026-09-20
-- Design refinement: six-minor-unit minimum belongs to six-part offer generation, while Money accepts any positive amount from one minor unit
+- Design refinement: Money accepts any positive minor-unit value, while Order creation requires at least `1.00` of its currency
+- Removed unused Money `plus`; aggregate ids now live beside their domain classes
+- BUILD Phase 3 implemented locally: Order domain, feature-local ids, evolving Flyway V1 initial schema, repository adapter, create/get services
+- Full Phase 3 suite: 17 tests pass, including PostgreSQL create/get and Hibernate schema validation
+- Simplified Order persistence after review: expiry is derived; approval time, selected-plan id, and activation reservation fields were removed
+- Removed Order version counter; locking will be revisited with real concurrent status transitions
+- Kept CreateOrderService and GetOrderService separate as one-use-case classes; this is an architecture choice, not Kotlin-specific
+- Replaced the empty V1 baseline and V2 first-table migration with a single pre-release `V1__initial_schema.sql`; remaining base tables will join V1 before it is frozen
 
 ## In progress
-- BUILD; ready to start Phase 3 Order
+- Phase 3 awaits user review and explicit approval to commit
 
 ## Not started
-- BUILD Phases 3–6 (order, plans/API, collection job, hardening)
+- BUILD Phases 4–6 (plans/API, collection job, hardening)
 
 ## Next
-Start BUILD Phase 3: implement Order domain, `orders` migration/repository adapter, and create/get use-cases.
+After user-approved Phase 3 commit, start Phase 4: PaymentPlan/Installment ids and domain, schedule generation, tables, drafts, and REST.

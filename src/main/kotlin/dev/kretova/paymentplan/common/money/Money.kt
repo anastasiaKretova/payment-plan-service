@@ -16,20 +16,6 @@ data class Money private constructor(
 	val minorUnits: Long
 		get() = amount.movePointRight(FRACTION_DIGITS).longValueExact()
 
-	operator fun plus(other: Money): Money {
-		requireSameCurrency(other)
-		return Money(amount.add(other.amount), currency)
-	}
-
-	private fun requireSameCurrency(other: Money) {
-		if (currency != other.currency) {
-			throw DomainValidationException(
-				code = "CURRENCY_MISMATCH",
-				message = "Money currencies must match: $currencyCode != ${other.currencyCode}",
-			)
-		}
-	}
-
 	companion object {
 		private const val FRACTION_DIGITS = 2
 

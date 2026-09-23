@@ -26,7 +26,7 @@ Workflow: **VAN → PLAN → CREATIVE → BUILD → REFLECT**
 ## Requirements Analysis
 
 ### Core requirements
-- [ ] Create a **NEW Order** (`customerId`, `Money`, `createdAt`, `expiresAt = createdAt + 30 minutes`). Order lifecycle: `NEW → APPROVED | EXPIRED`.
+- [x] Create a **NEW Order** (`customerId`, `Money`, `createdAt`; `expiresAt` is computed as `createdAt + 30 minutes`). Order lifecycle: `NEW → APPROVED | EXPIRED`.
 - [ ] On order create, generate **several DRAFT PaymentPlans** (full installment schedules); keep all offers (do not delete).
 - [ ] A NEW Order expires 30 minutes after creation. Before expiry, the user can select any DRAFT and retry its first payment. On timeout Order becomes `EXPIRED`; its plans remain historical `DRAFT` records but cannot be activated.
 - [ ] Selecting a draft immediately claims and attempts its first installment while Order is NEW and the plan remains DRAFT. Success atomically marks the installment `PAID`, Order `APPROVED`, selected plan `ACTIVE`, and sibling drafts `REJECTED`. Failure leaves Order NEW and plans DRAFT and returns the first installment to a retryable state. At most one ACTIVE plan per order.
@@ -56,7 +56,7 @@ Workflow: **VAN → PLAN → CREATIVE → BUILD → REFLECT**
 |---|---|---|
 | Gradle / `application.properties` | JPA, Flyway, Postgres, Testcontainers; datasource + flyway config | — |
 | `compose.yaml` | Postgres for local run | — |
-| `common/` | `Money`, ids, domain errors, clock port | — |
+| `common/` | `Money`, domain errors, clock port | — |
 | `order/domain` | Order aggregate, create use-case | Money |
 | `order/persistence` | `orders` table, JPA adapter | Flyway, Order |
 | `order/api` | REST create/get order | Order + plan offer use-case |
@@ -91,10 +91,9 @@ dev.kretova.paymentplan
   common/
     money/
     error/
-    id/
     time/               # Clock
   order/
-    domain/
+    domain/             # Order and its OrderId/CustomerId
     api/
     persistence/
   plan/
@@ -106,7 +105,7 @@ dev.kretova.paymentplan
 
 ## Proposed tables (logical)
 
-**orders:** `id`, `customer_id`, `amount`, `currency`, `status`, `created_at`, `expires_at`, `approved_at`
+**orders:** `id`, `customer_id`, `amount`, `currency`, `status`, `created_at`. Expiry is derived; approval time, selected/activation plan ids, and speculative optimistic-lock version are not stored.
 
 **payment_plans:** `id`, `order_id`, `status`, `policy_code`, `installment_count`, `interval_days`, `created_at`  
 Unique: `(order_id) WHERE status = 'ACTIVE'`
@@ -129,7 +128,7 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 
 ## CREATIVE design documents
 - **Architecture:** `memory-bank/creative-architecture.md` — REST resources, domain/JPA mapping, transaction boundaries, repository ports/adapters, HTTP/stub collector wiring, jobs and configuration.
-- **Algorithms:** `memory-bank/creative-algorithms.md` — Money split, fixed schedules, Order expiry, activation lease, first-payment success/failure, idempotent recovery, and completion.
+- **Algorithms:** `memory-bank/creative-algorithms.md` — Money split, fixed schedules, derived Order expiry, first-payment success/failure, idempotent recovery, and completion. Cross-plan activation concurrency is open until the payment flow is implemented.
 - **UI/UX:** not applicable — REST only.
 
 ## Implementation strategy
@@ -138,16 +137,18 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 - [x] Initialize Git, commit the generated skeleton, and publish private GitHub repository
 - [x] Gradle: JPA, Flyway, Postgres, Testcontainers; scheduling support is already available through Spring Context
 - [x] `compose.yaml` PostgreSQL 17 for local run
-- [x] Empty Flyway baseline + Testcontainers smoke test that starts the full context against PostgreSQL and verifies migration V1
+- [x] Flyway V1 initial schema + Testcontainers smoke test that starts the full context against PostgreSQL and verifies migration V1
 
 ### Phase 2 — Kernel
-- [x] `Money` + tests (positive, two-decimal ISO currency, exact minor units, same-currency arithmetic)
-- [x] Domain errors and typed ids (`OrderId`, `PaymentPlanId`, `InstallmentId`, `CustomerId`)
+- [x] `Money` + tests (positive, two-decimal ISO currency, exact minor units; no speculative arithmetic API)
+- [x] Domain error hierarchy; typed ids are defined beside their owning aggregate instead of in `common`
 - [x] `Clock` port and system implementation
 
 ### Phase 3 — Order
-- [ ] Order domain + `orders` table + repository port/adapter
-- [ ] Create/get order (can ship with plans in phase 4)
+- [x] Order domain, feature-local `OrderId`/`CustomerId`, lifecycle tests
+- [x] Flyway V1 initial schema with `orders` + repository port/JPA adapter
+- [x] Separate transactional create/get use-case classes; minimum `1.00` order validation
+- [x] PostgreSQL integration test for create/get and schema validation
 
 ### Phase 4 — Plan drafts + confirm
 - [ ] Schedule policy + split algorithm + tests
@@ -175,7 +176,7 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 | Challenge | Mitigation |
 |---|---|
 | Double collect / lost response | Conditional claim to `PENDING`; stable per-installment `collectionKey`; stale-PENDING recovery; neighbor idempotency |
-| Money vs JPA | Store `NUMERIC` + `CHAR(3)`; mapper at persistence boundary |
+| Money vs JPA | Store `NUMERIC` + `VARCHAR(3)`; mapper at persistence boundary |
 | One ACTIVE | Partial unique index in Flyway + domain check |
 | Neighbor absent locally | Stub collector (success/fail by config) |
 | Rounding last installment | Split integer minor units; remainder on last row; test sum = order amount |
@@ -200,5 +201,8 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 
 ## Current status
 - Phase: BUILD
-- Status: Phases 1–2 complete; ready for Phase 3 (Order)
+- Status: Phase 3 implemented and tested locally; awaiting user review before commit. Next implementation phase: Phase 4 (plans)
 - Blockers: none. The generated Gradle skeleton is healthy.
+
+## Git workflow
+- Never commit or push implementation changes until the user has reviewed the result and explicitly confirmed the commit.

@@ -1,1 +1,0 @@
--- Baseline migration. Domain tables will be added in the next BUILD phases.
