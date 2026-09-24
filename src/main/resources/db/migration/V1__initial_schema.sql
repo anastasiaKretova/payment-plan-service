@@ -9,6 +9,15 @@ CREATE TABLE orders
     created_at  TIMESTAMPTZ    NOT NULL
 );
 
+CREATE TABLE order_expiration_tasks
+(
+    order_id   UUID        PRIMARY KEY REFERENCES orders (id) ON DELETE CASCADE,
+    execute_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX order_expiration_tasks_execute_at_idx
+    ON order_expiration_tasks (execute_at);
+
 CREATE TABLE payment_plans
 (
     id            UUID        PRIMARY KEY,

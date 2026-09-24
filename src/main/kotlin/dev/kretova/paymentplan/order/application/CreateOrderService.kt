@@ -6,6 +6,7 @@ import dev.kretova.paymentplan.common.time.Clock
 import dev.kretova.paymentplan.order.domain.CustomerId
 import dev.kretova.paymentplan.order.domain.ExternalOrderId
 import dev.kretova.paymentplan.order.domain.Order
+import dev.kretova.paymentplan.order.domain.OrderExpirationTaskRepository
 import dev.kretova.paymentplan.order.domain.OrderId
 import dev.kretova.paymentplan.order.domain.OrderRepository
 import dev.kretova.paymentplan.plan.domain.PaymentPlan
@@ -30,6 +31,7 @@ data class CreatedOrder(
 @Service
 class CreateOrderService(
 	private val orderRepository: OrderRepository,
+	private val orderExpirationTaskRepository: OrderExpirationTaskRepository,
 	private val paymentPlanRepository: PaymentPlanRepository,
 	private val paymentPlanFactory: PaymentPlanFactory,
 	private val clock: Clock,
@@ -53,6 +55,7 @@ class CreateOrderService(
 		)
 
 		val savedOrder = orderRepository.save(order)
+		orderExpirationTaskRepository.schedule(savedOrder.id, savedOrder.expiresAt)
 		val plans = paymentPlanFactory.createDrafts(savedOrder)
 		paymentPlanRepository.saveAll(plans)
 

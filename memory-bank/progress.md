@@ -42,13 +42,16 @@
 - Phase 5B callback implemented with token authentication, atomic success finalization, deadline-aware decline handling, and duplicate-result idempotency
 - Deadline rule refined: it gates only new PaymentSession creation. An in-progress payment may finish after the deadline; its late success approves Order and its late decline expires Order.
 - Redundant public Order-not-found branches after FK-backed plan lookup were replaced by internal invariant checks; Order now owns the reusable payment-start guard.
-- Full 42-test suite is green after the refinement; Phase 5B remains uncommitted pending review.
+- Full 42-test suite was green for Phase 5B, committed and pushed as `a8a0f1c`.
+- Phase 5C expiry implemented locally: transactional task enqueue, `execute_at` index, bounded `FOR UPDATE SKIP LOCKED` worker, one-shot consumption, and scheduled polling.
+- The worker expires a due NEW Order only when no first-payment session is CREATED/PENDING. Otherwise it removes the task and payment callback/reconciliation owns completion.
+- Full 44-test suite is green for Phase 5C; changes remain uncommitted pending review.
 
 ## In progress
-- Phase 5B callback is complete. Next separate step is the durable one-shot Order expiry queue/worker; reconciliation for missing callbacks follows immediately because payment processing owns completion after an expiry task encounters a CREATED/PENDING session.
+- Phase 5C expiry is ready for review. Next separate step is reconciliation for missing callbacks and stuck CREATED/PENDING sessions.
 
 ## Not started
-- BUILD Phases 5–6 (activation/expiration/collection and hardening)
+- BUILD Phase 5 reconciliation and later scheduled collection/completion
 
 ## Next
-Design the smallest safe concurrency mechanism for first-payment activation, then implement activation together with the PostgreSQL expiration-task queue.
+Review Phase 5C expiry, then implement durable PaymentSession reconciliation as its own step.

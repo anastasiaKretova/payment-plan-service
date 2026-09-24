@@ -1,10 +1,10 @@
 # Active Context
 
 ## Current Focus
-**BUILD Phase 5B is implemented**: plan selection, PaymentSession history, and authenticated first-payment result callback are complete. Next separate step: durable one-shot Order expiry worker; PaymentSession reconciliation follows it.
+**BUILD Phase 5C is implemented locally**: the durable one-shot Order expiry queue/worker is complete. Next separate step: PaymentSession reconciliation for missing callbacks and stuck CREATED/PENDING sessions.
 
 ## Status
-Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–4 and Phase 5A are committed, Phase 5B callback is implemented.
+Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–4, Phase 5A, and Phase 5B are committed and pushed. Phase 5C expiry is implemented locally.
 
 ## Latest Changes
 - Wrote implementation plan: 6 phases, tables, REST sketch, Testcontainers, no refunds in v1.
@@ -39,7 +39,7 @@ Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–4 and Phas
 - Order creation now saves Order plus all three plans atomically in one transaction.
 - Phase 4B routes are `POST /orders/create`, `GET /orders/{id}`, `GET /orders/{id}/plans`, and `GET /plans/{id}`. The create contract requires the shop's `externalId` alongside `customerId` and nested Money.
 - Decided that a committed OpenAPI document, not handwritten DTOs, is the REST source of truth; Gradle will generate models and server interfaces.
-- Replaced the planned Order-table expiry scan with a Phase 5 PostgreSQL work queue (`order_expiration_tasks`), created transactionally with the Order and removed on approval. A bounded `SKIP LOCKED` worker will consume only due tasks through an `execute_at` index.
+- Replaced the planned Order-table expiry scan with a PostgreSQL work queue (`order_expiration_tasks`) created transactionally with the Order. A bounded `SKIP LOCKED` worker consumes each due task once through an `execute_at` index; callbacks never lock this table, avoiding lock-order inversion with the Order lock.
 - Removed the premature `(status, created_at)` Order index and redundant explicit plan/installment FK indexes; the latter lookups are already served by leading columns of unique indexes.
 - Renamed the persisted plan discriminator from unclear `policy_code` to `schedule_type`; the Kotlin aggregate exposes it as `scheduleType`.
 - Verified the exact staged Phase 4A snapshot without REST sources: all 23 tests pass with `./gradlew clean test` on 2026-09-23.
@@ -53,7 +53,7 @@ Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–4 and Phas
 - Added a separate typed `ExternalOrderId` to Order and persisted it as `orders.external_id`; it is exposed by the generated contract but intentionally has no global uniqueness constraint without merchant/shop identity.
 - Verified the refined routes, generated `OrdersApi`/`PlansApi`, external-id persistence, and schema with all 29 tests passing on 2026-09-23.
 - Revised schedule rounding: equal regular installments are rounded up to minor units and the final installment receives the smaller remainder (`100.00 / 6 = 16.67 × 5 + 16.65`).
-- Re-verified the full 29-test suite after the rounding change on 2026-09-23; the change remains uncommitted pending user approval.
+- Re-verified the full 29-test suite after the rounding change on 2026-09-23; the change was included in the later committed Phase 5 baseline.
 - Phase 5 activation direction updated: the endpoint only persists `SELECTED`, starts a neighbor-owned payment session, and returns it. Final payment outcomes are applied asynchronously; merchants poll the plan resource. Payment-method selection remains entirely the neighbor's responsibility.
 - Implemented generated `POST /plans/{planId}/activate`: lock the parent Order, enforce NEW/unexpired state before creating a new session, persist `DRAFT → SELECTED`, persist a local PaymentSession before the network call, call the neighbor outside the transaction, and record its transaction on the session. Replaying an already-started session remains valid after the deadline. Installment remains SCHEDULED.
 - Added a partial unique PostgreSQL index for at most one SELECTED/ACTIVE plan per Order. A same-plan retry is idempotent through the first installment id; selecting a sibling conflicts.
@@ -66,4 +66,7 @@ Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–4 and Phas
 - Implemented generated `POST /internal/payment-sessions/result` with a configured callback token. SUCCEEDED atomically updates session, installment, Order, selected plan, and sibling plans; DECLINED changes only the session.
 - Locked the deadline boundary: only starting a new PaymentSession is forbidden at/after `expiresAt`; an already-started session may finish later. The expiry task runs once: it expires Order when no session is in progress, otherwise removes itself and transfers responsibility to payment result processing. Late success approves Order; late decline expires it.
 - Replaced repeated public `ORDER_NOT_FOUND` branches after a plan FK lookup with internal invariant checks and centralized payment-start status/time validation in Order.
-- Callback processing is idempotent for duplicate terminal events and rejects conflicting results. All 42 tests pass after the deadline-rule refinement; callback changes remain uncommitted pending review.
+- Callback processing is idempotent for duplicate terminal events and rejects conflicting results. All 42 Phase 5B tests passed before commit.
+- Committed and pushed Phase 5B as `a8a0f1c Add first payment result handling`.
+- Implemented Phase 5C expiry locally: task enqueue with Order creation, indexed due-task lookup, bounded `FOR UPDATE SKIP LOCKED` processing, scheduled polling, conditional NEW → EXPIRED, and one-shot handoff when a first-payment session is CREATED/PENDING.
+- Verified task persistence, normal expiry, one-shot handoff, and successful payment completion after the deadline. All 44 tests pass; Phase 5C remains uncommitted.

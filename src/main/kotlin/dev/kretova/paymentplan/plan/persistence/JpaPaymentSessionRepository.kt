@@ -1,6 +1,7 @@
 package dev.kretova.paymentplan.plan.persistence
 
 import dev.kretova.paymentplan.plan.domain.InstallmentId
+import dev.kretova.paymentplan.order.domain.OrderId
 import dev.kretova.paymentplan.plan.domain.PaymentSession
 import dev.kretova.paymentplan.plan.domain.PaymentSessionId
 import dev.kretova.paymentplan.plan.domain.PaymentSessionRepository
@@ -29,6 +30,9 @@ class JpaPaymentSessionRepository(
 	override fun findInProgressByInstallmentId(installmentId: InstallmentId): PaymentSession? =
 		springDataRepository.findFirstByInstallmentIdAndStatusIn(installmentId.value, IN_PROGRESS_STATUSES)
 			?.toDomain()
+
+	override fun existsInProgressByOrderId(orderId: OrderId): Boolean =
+		springDataRepository.existsInProgressByOrderId(orderId.value)
 
 	private companion object {
 		val IN_PROGRESS_STATUSES = setOf(PaymentSessionStatus.CREATED, PaymentSessionStatus.PENDING)

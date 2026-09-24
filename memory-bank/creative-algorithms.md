@@ -66,11 +66,11 @@ Call `PaymentSessionGateway.start` outside the transaction. The HTTP adapter sen
 
 The redirect URL is not persisted. Retrying the endpoint requests the same idempotent session from the neighbor and returns its current redirect URL.
 
-### Result finalization (next separate step)
+### Result finalization (implemented)
 
 - A signed callback/event is the primary result path. A durable PostgreSQL reconciliation task is the fallback when callbacks are missing.
 - Both paths call the same conditional finalizer so duplicate and out-of-order results are harmless.
-- Success must atomically mark installment #1 PAID, Order APPROVED, selected plan ACTIVE, siblings REJECTED, and delete expiry/reconciliation tasks.
+- Success atomically marks installment #1 PAID, Order APPROVED, selected plan ACTIVE, and siblings REJECTED. Expiry-task deletion remains owned by the expiry worker to keep lock ordering consistent.
 - Definite decline changes the session to DECLINED and leaves installment #1 SCHEDULED and the plan SELECTED. Before expiry, a retry creates a new session. At or after expiry, the same transaction also changes a still-NEW Order to EXPIRED.
 
 ## 5. Order expiry
@@ -115,7 +115,7 @@ The task table supplies timing and restart safety without adding a redundant act
 - All three policies start on the Moscow purchase date and use exact 14/28-day gaps.
 - Every schedule sum equals Order Money, including uneven division.
 - Invalid currency precision and Order amounts below `1.00` of the selected currency are rejected.
-- First-payment failure never returns the plan to DRAFT: before expiry it permits another attempt on the same SELECTED plan. After expiry the dedicated worker marks the Order EXPIRED once no first-payment session remains in progress; the plan remains historical SELECTED.
+- First-payment failure never returns the plan to DRAFT: before expiry it permits another attempt on the same SELECTED plan. At the deadline, the worker either expires Order immediately or hands responsibility to an in-progress session; a later decline then expires Order. The plan remains historical SELECTED.
 - First success atomically produces Order APPROVED, one ACTIVE plan, siblings REJECTED, and installment #1 PAID.
 - Expiry leaves plans DRAFT but prevents activation.
 - Two plans cannot collect first installments concurrently for one Order.

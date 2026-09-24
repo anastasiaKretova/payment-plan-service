@@ -4,6 +4,7 @@ import dev.kretova.paymentplan.common.error.DomainNotFoundException
 import dev.kretova.paymentplan.common.error.DomainValidationException
 import dev.kretova.paymentplan.common.time.Clock
 import dev.kretova.paymentplan.order.domain.Order
+import dev.kretova.paymentplan.order.domain.OrderExpirationTaskRepository
 import dev.kretova.paymentplan.order.domain.OrderId
 import dev.kretova.paymentplan.order.domain.OrderRepository
 import dev.kretova.paymentplan.plan.domain.PaymentPlan
@@ -22,9 +23,11 @@ import kotlin.test.assertNull
 class OrderServicesTest {
 	private val now = Instant.parse("2026-09-20T10:00:00Z")
 	private val repository = InMemoryOrderRepository()
+	private val expirationTaskRepository = InMemoryOrderExpirationTaskRepository()
 	private val planRepository = InMemoryPaymentPlanRepository()
 	private val createService = CreateOrderService(
 		orderRepository = repository,
+		orderExpirationTaskRepository = expirationTaskRepository,
 		paymentPlanRepository = planRepository,
 		paymentPlanFactory = PaymentPlanFactory(ZoneId.of("Europe/Moscow")),
 		clock = Clock { now },
@@ -45,6 +48,7 @@ class OrderServicesTest {
 		assertEquals(now, result.order.createdAt)
 		assertEquals("shop-order-42", result.order.externalId.value)
 		assertEquals(result.order, repository.findById(result.order.id))
+		assertEquals(result.order.expiresAt, expirationTaskRepository.tasks[result.order.id])
 		assertEquals(3, result.plans.size)
 		assertEquals(result.plans, planRepository.findAllByOrderId(result.order.id))
 	}
@@ -87,6 +91,21 @@ class OrderServicesTest {
 		}
 
 		assertEquals("ORDER_NOT_FOUND", error.code)
+	}
+}
+
+private class InMemoryOrderExpirationTaskRepository : OrderExpirationTaskRepository {
+	val tasks = mutableMapOf<OrderId, Instant>()
+
+	override fun schedule(orderId: OrderId, executeAt: Instant) {
+		tasks[orderId] = executeAt
+	}
+
+	override fun findDueOrderIdsForUpdate(now: Instant, batchSize: Int): List<OrderId> =
+		tasks.filterValues { executeAt -> !executeAt.isAfter(now) }.keys.take(batchSize)
+
+	override fun delete(orderId: OrderId) {
+		tasks.remove(orderId)
 	}
 }
 

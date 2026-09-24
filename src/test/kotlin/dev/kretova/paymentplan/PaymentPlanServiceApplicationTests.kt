@@ -2,10 +2,14 @@ package dev.kretova.paymentplan
 
 import dev.kretova.paymentplan.order.application.CreateOrderCommand
 import dev.kretova.paymentplan.order.application.CreateOrderService
+import dev.kretova.paymentplan.order.application.ExpireOrdersService
 import dev.kretova.paymentplan.order.application.GetOrderService
 import dev.kretova.paymentplan.order.domain.OrderStatus
+import dev.kretova.paymentplan.plan.application.ActivatePaymentPlanService
 import dev.kretova.paymentplan.plan.application.GetPaymentPlanService
 import dev.kretova.paymentplan.plan.application.ListOrderPlansService
+import dev.kretova.paymentplan.plan.application.PaymentResult
+import dev.kretova.paymentplan.plan.application.RecordPaymentSessionResultService
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -15,6 +19,7 @@ import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
 import java.math.BigDecimal
+import java.time.Instant
 import kotlin.test.assertEquals
 
 @SpringBootTest
@@ -30,10 +35,19 @@ class PaymentPlanServiceApplicationTests {
 	private lateinit var getOrderService: GetOrderService
 
 	@Autowired
+	private lateinit var expireOrdersService: ExpireOrdersService
+
+	@Autowired
 	private lateinit var listOrderPlansService: ListOrderPlansService
 
 	@Autowired
 	private lateinit var getPaymentPlanService: GetPaymentPlanService
+
+	@Autowired
+	private lateinit var activatePaymentPlanService: ActivatePaymentPlanService
+
+	@Autowired
+	private lateinit var recordPaymentSessionResultService: RecordPaymentSessionResultService
 
 	companion object {
 		@Container
@@ -74,9 +88,82 @@ class PaymentPlanServiceApplicationTests {
 		assertEquals(OrderStatus.NEW, loaded.status)
 		assertEquals(created.order.createdAt, loaded.createdAt)
 		assertEquals(created.order.expiresAt, loaded.expiresAt)
+		assertEquals(
+			created.order.expiresAt,
+			jdbcTemplate.queryForObject(
+				"SELECT execute_at FROM order_expiration_tasks WHERE order_id = ?",
+				Instant::class.java,
+				created.order.id.value,
+			),
+		)
 		assertEquals(3, plans.size)
 		assertEquals(plans.first().id, loadedPlan.id)
 		assertEquals(plans.first().scheduleType.installmentCount, loadedPlan.installments.size)
 	}
+
+	@Test
+	fun `expires due order without an in-progress payment`() {
+		val created = createOrderService.execute(
+			CreateOrderCommand(
+				externalId = "shop-order-expiry",
+				customerId = "customer-expiry",
+				amount = BigDecimal("100.00"),
+				currency = "RUB",
+			),
+		)
+		makeExpirationDue(created.order.id.value)
+
+		expireOrdersService.execute(batchSize = 100)
+
+		assertEquals(OrderStatus.EXPIRED, getOrderService.execute(created.order.id).status)
+		assertEquals(0, expirationTaskCount(created.order.id.value))
+	}
+
+	@Test
+	fun `hands due order to in-progress payment and consumes expiration task once`() {
+		val created = createOrderService.execute(
+			CreateOrderCommand(
+				externalId = "shop-order-expiry-handoff",
+				customerId = "customer-expiry-handoff",
+				amount = BigDecimal("100.00"),
+				currency = "RUB",
+			),
+		)
+		val activation = activatePaymentPlanService.execute(created.plans.first().id)
+		makeExpirationDue(created.order.id.value)
+
+		expireOrdersService.execute(batchSize = 100)
+
+		assertEquals(OrderStatus.NEW, getOrderService.execute(created.order.id).status)
+		assertEquals(0, expirationTaskCount(created.order.id.value))
+
+		recordPaymentSessionResultService.execute(
+			token = "local-callback-token",
+			transactionId = activation.transactionId,
+			result = PaymentResult.SUCCEEDED,
+		)
+
+		assertEquals(OrderStatus.APPROVED, getOrderService.execute(created.order.id).status)
+	}
+
+	private fun makeExpirationDue(orderId: java.util.UUID) {
+		jdbcTemplate.update(
+			"UPDATE orders SET created_at = NOW() - INTERVAL '31 minutes' WHERE id = ?",
+			orderId,
+		)
+		jdbcTemplate.update(
+			"UPDATE order_expiration_tasks SET execute_at = NOW() - INTERVAL '1 minute' WHERE order_id = ?",
+			orderId,
+		)
+	}
+
+	private fun expirationTaskCount(orderId: java.util.UUID): Int =
+		requireNotNull(
+			jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM order_expiration_tasks WHERE order_id = ?",
+				Int::class.java,
+				orderId,
+			),
+		)
 
 }

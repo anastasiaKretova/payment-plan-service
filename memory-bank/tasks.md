@@ -28,10 +28,10 @@ Workflow: **VAN → PLAN → CREATIVE → BUILD → REFLECT**
 ### Core requirements
 - [x] Create a **NEW Order** (`externalId` supplied by the shop, `customerId`, `Money`, `createdAt`; `expiresAt` is computed as `createdAt + 30 minutes`). Order lifecycle: `NEW → APPROVED | EXPIRED`.
 - [x] On order create, generate **three DRAFT PaymentPlans** (full installment schedules); keep all offers (do not delete).
-- [ ] A NEW Order expires 30 minutes after creation. Before expiry, the user can select any DRAFT and retry its first payment. On timeout Order becomes `EXPIRED`; its plans remain historical `DRAFT` records but cannot be activated.
+- [x] A NEW Order gets a durable one-shot task for 30 minutes after creation. Before expiry, the user can select any DRAFT or retry the already SELECTED plan. At timeout, Order becomes EXPIRED unless a first-payment session is already CREATED/PENDING; that session then owns finalization. Plans retain their historical DRAFT/SELECTED states.
 - [x] `POST /plans/{planId}/activate` atomically changes the chosen plan `DRAFT → SELECTED`, then creates the first-payment session with the neighboring payment service and returns that transaction/session to the frontend without waiting for payment completion. At most one SELECTED/ACTIVE plan per order.
 - [x] An authenticated external callback applies the first-payment result. Success atomically marks the session SUCCEEDED, installment PAID, Order APPROVED, selected plan ACTIVE, and sibling drafts REJECTED. Decline leaves installment SCHEDULED and plan SELECTED; at or after the deadline it also expires a still-NEW Order.
-- [ ] A durable one-shot expiry worker processes due NEW Orders in bounded batches. Without a CREATED/PENDING first-payment session it expires Order; with one it deletes the task and hands finalization to callback/reconciliation.
+- [x] A durable one-shot expiry worker processes due NEW Orders in bounded `SKIP LOCKED` batches. Without a CREATED/PENDING first-payment session it expires Order; with one it deletes the task and hands finalization to callback/reconciliation.
 - [ ] Bounded durable reconciliation of CREATED/PENDING PaymentSessions is the fallback for missing callbacks.
 - [ ] Plan completes when all its installments are `PAID`: `ACTIVE → COMPLETED`.
 - [ ] **Daily job at 02:00 Europe/Moscow** scans ACTIVE plans for due `SCHEDULED`/`OVERDUE` installments, creates PaymentSessions, and recovers stale CREATED/PENDING sessions. Installments never become PENDING; success changes them to PAID and failure may later make them OVERDUE.
@@ -171,7 +171,7 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 - [x] Refactor external state from Installment into one-to-many PaymentSession history with per-session idempotency keys; Installment remains SCHEDULED until success
 - [x] Authenticated first-payment callback with atomic/idempotent terminal result finalization
 - [ ] Durable bounded reconciliation fallback for missing callbacks
-- [ ] PostgreSQL-backed `order_expiration_tasks`: transactional enqueue/delete, due-time index, bounded `SKIP LOCKED` worker, and approval/expiry race tests
+- [x] PostgreSQL-backed `order_expiration_tasks`: transactional enqueue, due-time index, bounded one-shot `SKIP LOCKED` worker, and payment-in-progress handoff tests
 - [ ] Daily scan job + PENDING/PAID/OVERDUE
 - [ ] Mark plan COMPLETED when all installments are PAID
 - [ ] Unique ACTIVE constraint tests
@@ -210,12 +210,12 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 - [x] Requirements verified (from VAN)
 - [x] Components identified
 - [x] Creative phases completed
-- [ ] Implementation tested
-- [x] Memory Bank updated through BUILD Phase 1
+- [x] Implementation tested through local BUILD Phase 5C
+- [x] Memory Bank updated through local BUILD Phase 5C
 
 ## Current status
 - Phase: BUILD
-- Status: Phases 1–4 and Phase 5A are committed; Phase 5B callback is implemented and tested. Next: reconciliation as a separate step.
+- Status: Phases 1–4, Phase 5A, and Phase 5B are committed and pushed. Phase 5C expiry is implemented locally and awaits review. Next: reconciliation as a separate step.
 - Blockers: none. The generated Gradle skeleton is healthy.
 
 ## Git workflow

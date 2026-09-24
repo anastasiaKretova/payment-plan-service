@@ -1,5 +1,7 @@
 package dev.kretova.paymentplan.plan.domain
 
+import dev.kretova.paymentplan.order.domain.OrderId
+
 interface PaymentSessionRepository {
 	fun save(session: PaymentSession): PaymentSession
 
@@ -8,4 +10,6 @@ interface PaymentSessionRepository {
 	fun findByExternalTransactionId(transactionId: String): PaymentSession?
 
 	fun findInProgressByInstallmentId(installmentId: InstallmentId): PaymentSession?
+
+	fun existsInProgressByOrderId(orderId: OrderId): Boolean
 }

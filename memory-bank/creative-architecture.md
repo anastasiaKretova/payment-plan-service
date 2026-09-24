@@ -23,7 +23,7 @@
 - All three proposed schedules start as DRAFT.
 - The activate command first persists the chosen plan as SELECTED. Only a SELECTED plan may create its first-payment session.
 - Successful asynchronous first-payment completion makes the selected plan ACTIVE and sibling plans REJECTED.
-- Order expiry leaves its plans DRAFT for historical display, but application rules make them non-actionable.
+- Order expiry leaves plans in their existing historical states (usually DRAFT, or SELECTED after failed first-payment attempts), but application rules make them non-actionable.
 - Post-v1, `DRAFT → CANCELLED` may represent anti-fraud/business rejection and `ACTIVE → CANCELLED` may represent a refund/reversal outcome. Neither transition is part of the v1 state machine.
 
 ### Installment and PaymentSession
@@ -143,7 +143,7 @@ JPA records store amount and currency as ordinary columns and map them to/from d
 `order_id`, `execute_at`
 
 - This is a PostgreSQL-backed work queue, not Order business state. `execute_at` is the persisted operational deadline even though the public `expiresAt` value remains derived from Order creation time.
-- Insert the task in the same transaction as the Order. Delete it in the successful approval transaction.
+- Insert the task in the same transaction as the Order. Only the expiry worker locks and deletes expiry tasks; callbacks lock Order but never the task, avoiding opposite lock order and deadlocks.
 - Index `execute_at`; workers claim only due rows in bounded batches with `FOR UPDATE SKIP LOCKED`.
 - If no first-payment session is CREATED/PENDING, expiry uses a conditional `NEW → EXPIRED` update and removes the task.
 - If a first-payment session is in progress, remove the expiry task without expiring Order. Responsibility moves to callback/reconciliation: late success approves Order and late decline expires it.
@@ -166,14 +166,14 @@ JPA records store amount and currency as ordinary columns and map them to/from d
 ### First-payment result processing
 
 - Primary path is implemented as generated `POST /internal/payment-sessions/result`, authenticated by `X-Payment-Callback-Token`. Locate the PENDING PaymentSession by `external_transaction_id`, lock/reload its Order and plan, and apply a result only if the stored state still expects it.
-- Success finalization is one short transaction: session PENDING → SUCCEEDED, installment SCHEDULED → PAID, Order NEW → APPROVED, selected plan SELECTED → ACTIVE, sibling drafts → REJECTED, and removal of operational tasks.
+- Success finalization is one short transaction: session PENDING → SUCCEEDED, installment SCHEDULED → PAID, Order NEW → APPROVED, and selected plan SELECTED → ACTIVE while sibling drafts become REJECTED. The expiry worker later consumes any task that has not already handed responsibility to this session.
 - A definite failure always changes the session PENDING → DECLINED. Before the deadline, only the same SELECTED plan may create another session. At or after the deadline, the same transaction also changes a still-NEW Order to EXPIRED.
 - Repeated identical terminal callbacks are idempotent; a different terminal result for an already completed session is a conflict.
 - Recovery path: recording a payment session also creates a durable `payment_reconciliation_tasks(session_id, execute_at)` row. A periodic worker claims a bounded due batch with `FOR UPDATE SKIP LOCKED`, calls the neighbor's status endpoint outside database transactions, then applies results through the same finalization use case as the webhook.
 - Do not use in-memory timers or one thread per transaction. `@Scheduled` only wakes the worker; PostgreSQL owns the durable tasks, so restarts do not lose observations and the installment table does not need a broad status scan or a speculative `startedAt` field.
 
 - Due collection: daily at `02:00`, zone `Europe/Moscow`, for ACTIVE-plan SCHEDULED/OVERDUE rows with `dueDate <= today`.
-- Order expiry: every minute, claim due rows from `order_expiration_tasks` in bounded batches. Each task is consumed once: expire a still-NEW Order if no first-payment session is CREATED/PENDING; otherwise delete the task and let callback/reconciliation finish the Order. Approval also removes any remaining task.
+- Order expiry: every minute, claim due rows from `order_expiration_tasks` in bounded batches. Each task is consumed once: expire a still-NEW Order if no first-payment session is CREATED/PENDING; otherwise delete the task and let callback/reconciliation finish the Order. Already terminal Orders simply have their due task removed.
 - PENDING recovery: every minute, for attempts older than a configurable two-minute lease timeout. Retry/reconcile with the same `collectionKey`.
 - No internal HTTP endpoint for manually running jobs in v1; tests invoke application use-cases directly.
 
@@ -183,7 +183,7 @@ JPA records store amount and currency as ordinary columns and map them to/from d
 offerTtl = 30 minutes
 businessZone = Europe/Moscow
 collectionCron = 0 0 2 * * *
-expiryCron = 0 * * * * *
+expiryPollInterval = PT1M
 pendingLeaseTimeout = 2 minutes
 collectionBatchSize = 100
 collectorMode = stub (local), http (non-local)
