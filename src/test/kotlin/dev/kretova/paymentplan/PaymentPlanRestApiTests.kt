@@ -163,10 +163,14 @@ class PaymentPlanRestApiTests {
 			)
 		}
 
-		jdbcTemplate.update(
-			"UPDATE payment_sessions SET status = 'DECLINED' WHERE external_transaction_id = ?",
-			expectedTransactionId,
-		)
+		mockMvc.post("/internal/payment-sessions/result") {
+			header("X-Payment-Callback-Token", "local-callback-token")
+			contentType = MediaType.APPLICATION_JSON
+			content = """{"transactionId":"$expectedTransactionId","status":"DECLINED"}"""
+		}.andExpect {
+			status { isOk() }
+			jsonPath("$.status") { value("DECLINED") }
+		}
 		val retryActivation = mockMvc.post("/plans/${selectedPlan.id.value}/activate")
 			.andExpect {
 				status { isAccepted() }
@@ -191,6 +195,149 @@ class PaymentPlanRestApiTests {
 			.andExpect {
 				status { isConflict() }
 				jsonPath("$.code") { value("PAYMENT_PLAN_ALREADY_SELECTED") }
+			}
+	}
+
+	@Test
+	fun `activation retry after deadline reuses payment session started before deadline`() {
+		val created = createOrderService.execute(
+			CreateOrderCommand(
+				externalId = "shop-order-late-activation-retry",
+				customerId = "customer-late-activation-retry",
+				amount = BigDecimal("100.00"),
+				currency = "RUB",
+			),
+		)
+		val selectedPlan = created.plans.first()
+		val firstActivation = mockMvc.post("/plans/${selectedPlan.id.value}/activate")
+			.andExpect { status { isAccepted() } }
+			.andReturn()
+		val transactionId = com.jayway.jsonpath.JsonPath.read<String>(
+			firstActivation.response.contentAsString,
+			"$.payment.transactionId",
+		)
+		jdbcTemplate.update(
+			"UPDATE orders SET created_at = NOW() - INTERVAL '31 minutes' WHERE id = ?",
+			created.order.id.value,
+		)
+
+		mockMvc.post("/plans/${selectedPlan.id.value}/activate")
+			.andExpect {
+				status { isAccepted() }
+				jsonPath("$.payment.transactionId") { value(transactionId) }
+			}
+		kotlin.test.assertEquals(
+			1,
+			jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM payment_sessions WHERE installment_id = ?",
+				Int::class.java,
+				selectedPlan.installments.first().id.value,
+			),
+		)
+	}
+
+	@Test
+	fun `successful callback approves order activates selected plan and rejects siblings`() {
+		val created = createOrderService.execute(
+			CreateOrderCommand(
+				externalId = "shop-order-callback-success",
+				customerId = "customer-callback-success",
+				amount = BigDecimal("100.00"),
+				currency = "RUB",
+			),
+		)
+		val selectedPlan = created.plans.first()
+		val activation = mockMvc.post("/plans/${selectedPlan.id.value}/activate")
+			.andExpect { status { isAccepted() } }
+			.andReturn()
+		val transactionId = com.jayway.jsonpath.JsonPath.read<String>(
+			activation.response.contentAsString,
+			"$.payment.transactionId",
+		)
+
+		mockMvc.post("/internal/payment-sessions/result") {
+			header("X-Payment-Callback-Token", "wrong-token")
+			contentType = MediaType.APPLICATION_JSON
+			content = """{"transactionId":"$transactionId","status":"SUCCEEDED"}"""
+		}.andExpect {
+			status { isUnauthorized() }
+			jsonPath("$.code") { value("INVALID_PAYMENT_CALLBACK_TOKEN") }
+		}
+
+		repeat(2) {
+			mockMvc.post("/internal/payment-sessions/result") {
+				header("X-Payment-Callback-Token", "local-callback-token")
+				contentType = MediaType.APPLICATION_JSON
+				content = """{"transactionId":"$transactionId","status":"SUCCEEDED"}"""
+			}.andExpect {
+				status { isOk() }
+				jsonPath("$.transactionId") { value(transactionId) }
+				jsonPath("$.status") { value("SUCCEEDED") }
+			}
+		}
+
+		mockMvc.get("/orders/${created.order.id.value}")
+			.andExpect {
+				status { isOk() }
+				jsonPath("$.status") { value("APPROVED") }
+			}
+		mockMvc.get("/plans/${selectedPlan.id.value}")
+			.andExpect {
+				status { isOk() }
+				jsonPath("$.status") { value("ACTIVE") }
+				jsonPath("$.installments[0].status") { value("PAID") }
+			}
+		created.plans.drop(1).forEach { sibling ->
+			mockMvc.get("/plans/${sibling.id.value}")
+				.andExpect {
+					status { isOk() }
+					jsonPath("$.status") { value("REJECTED") }
+				}
+		}
+	}
+
+	@Test
+	fun `declined callback after offer deadline expires order`() {
+		val created = createOrderService.execute(
+			CreateOrderCommand(
+				externalId = "shop-order-callback-expired",
+				customerId = "customer-callback-expired",
+				amount = BigDecimal("100.00"),
+				currency = "RUB",
+			),
+		)
+		val selectedPlan = created.plans.first()
+		val activation = mockMvc.post("/plans/${selectedPlan.id.value}/activate")
+			.andExpect { status { isAccepted() } }
+			.andReturn()
+		val transactionId = com.jayway.jsonpath.JsonPath.read<String>(
+			activation.response.contentAsString,
+			"$.payment.transactionId",
+		)
+		jdbcTemplate.update(
+			"UPDATE orders SET created_at = NOW() - INTERVAL '31 minutes' WHERE id = ?",
+			created.order.id.value,
+		)
+
+		mockMvc.post("/internal/payment-sessions/result") {
+			header("X-Payment-Callback-Token", "local-callback-token")
+			contentType = MediaType.APPLICATION_JSON
+			content = """{"transactionId":"$transactionId","status":"DECLINED"}"""
+		}.andExpect {
+			status { isOk() }
+			jsonPath("$.status") { value("DECLINED") }
+		}
+
+		mockMvc.get("/orders/${created.order.id.value}")
+			.andExpect {
+				status { isOk() }
+				jsonPath("$.status") { value("EXPIRED") }
+			}
+		mockMvc.get("/plans/${selectedPlan.id.value}")
+			.andExpect {
+				status { isOk() }
+				jsonPath("$.status") { value("SELECTED") }
+				jsonPath("$.installments[0].status") { value("SCHEDULED") }
 			}
 	}
 

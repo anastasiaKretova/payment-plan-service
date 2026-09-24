@@ -22,11 +22,9 @@ class RecordPaymentSessionService(
 	fun execute(planId: PaymentPlanId, sessionId: PaymentSessionId, transactionId: String): PaymentPlan {
 		val orderId = paymentPlanRepository.findOrderIdByPlanId(planId)
 			?: throw planNotFound(planId)
-		orderRepository.findByIdForUpdate(orderId)
-			?: throw DomainNotFoundException(
-				code = "ORDER_NOT_FOUND",
-				message = "Order ${orderId.value} was not found",
-			)
+		checkNotNull(orderRepository.findByIdForUpdate(orderId)) {
+			"Order ${orderId.value} referenced by payment plan ${planId.value} does not exist"
+		}
 
 		val plan = paymentPlanRepository.findById(planId) ?: throw planNotFound(planId)
 		if (plan.status != PaymentPlanStatus.SELECTED) {

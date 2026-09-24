@@ -41,6 +41,24 @@ class PaymentSession private constructor(
 		return PaymentSession(id, installmentId, transactionId, PaymentSessionStatus.PENDING, createdAt)
 	}
 
+	fun succeed(): PaymentSession = complete(PaymentSessionStatus.SUCCEEDED)
+
+	fun decline(): PaymentSession = complete(PaymentSessionStatus.DECLINED)
+
+	private fun complete(targetStatus: PaymentSessionStatus): PaymentSession {
+		if (status == targetStatus) {
+			return this
+		}
+		if (status != PaymentSessionStatus.PENDING) {
+			throw DomainConflictException(
+				code = "PAYMENT_SESSION_NOT_PENDING",
+				message = "Only a PENDING payment session can be completed",
+			)
+		}
+
+		return PaymentSession(id, installmentId, externalTransactionId, targetStatus, createdAt)
+	}
+
 	companion object {
 		fun create(
 			id: PaymentSessionId,

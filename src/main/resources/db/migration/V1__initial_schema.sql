@@ -14,7 +14,7 @@ CREATE TABLE payment_plans
     id            UUID        PRIMARY KEY,
     order_id      UUID        NOT NULL REFERENCES orders (id),
     schedule_type VARCHAR(64) NOT NULL,
-    status        VARCHAR(32) NOT NULL CHECK (status IN ('DRAFT', 'SELECTED', 'ACTIVE')),
+    status        VARCHAR(32) NOT NULL CHECK (status IN ('DRAFT', 'SELECTED', 'ACTIVE', 'REJECTED')),
 
     CONSTRAINT payment_plans_order_schedule_type_unique UNIQUE (order_id, schedule_type)
 );

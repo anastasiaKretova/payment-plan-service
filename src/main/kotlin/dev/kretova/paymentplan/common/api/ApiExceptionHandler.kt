@@ -4,6 +4,7 @@ import dev.kretova.paymentplan.common.error.DomainConflictException
 import dev.kretova.paymentplan.common.error.DomainNotFoundException
 import dev.kretova.paymentplan.common.error.DomainValidationException
 import dev.kretova.paymentplan.common.error.ExternalServiceException
+import dev.kretova.paymentplan.common.error.UnauthorizedException
 import dev.kretova.paymentplan.common.time.Clock
 import dev.kretova.paymentplan.generated.model.ApiErrorResponse
 import org.springframework.http.HttpStatus
@@ -34,6 +35,10 @@ class ApiExceptionHandler(
 	@ExceptionHandler(ExternalServiceException::class)
 	fun handleExternalService(exception: ExternalServiceException): ResponseEntity<ApiErrorResponse> =
 		response(HttpStatus.BAD_GATEWAY, exception.code, exception.message.orEmpty())
+
+	@ExceptionHandler(UnauthorizedException::class)
+	fun handleUnauthorized(exception: UnauthorizedException): ResponseEntity<ApiErrorResponse> =
+		response(HttpStatus.UNAUTHORIZED, exception.code, exception.message.orEmpty())
 
 	@ExceptionHandler(MethodArgumentNotValidException::class)
 	fun handleBeanValidation(exception: MethodArgumentNotValidException): ResponseEntity<ApiErrorResponse> {

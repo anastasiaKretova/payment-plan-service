@@ -16,6 +16,33 @@ class Order private constructor(
 	val expiresAt: Instant
 		get() = createdAt.plus(OFFER_TTL)
 
+	fun requirePaymentCanStart(now: Instant) {
+		if (status != OrderStatus.NEW) {
+			throw DomainConflictException(
+				code = "ORDER_NOT_NEW",
+				message = "A payment can only start for a NEW order",
+			)
+		}
+
+		if (!now.isBefore(expiresAt)) {
+			throw DomainConflictException(
+				code = "ORDER_OFFER_EXPIRED",
+				message = "The order payment offer has expired",
+			)
+		}
+	}
+
+	fun approve(): Order {
+		if (status != OrderStatus.NEW) {
+			throw DomainConflictException(
+				code = "ORDER_NOT_NEW",
+				message = "Only a NEW order can be approved",
+			)
+		}
+
+		return Order(id, externalId, customerId, money, OrderStatus.APPROVED, createdAt)
+	}
+
 	fun expire(now: Instant): Order {
 		if (status != OrderStatus.NEW) {
 			throw DomainConflictException(

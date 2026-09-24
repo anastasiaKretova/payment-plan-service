@@ -71,16 +71,16 @@ The redirect URL is not persisted. Retrying the endpoint requests the same idemp
 - A signed callback/event is the primary result path. A durable PostgreSQL reconciliation task is the fallback when callbacks are missing.
 - Both paths call the same conditional finalizer so duplicate and out-of-order results are harmless.
 - Success must atomically mark installment #1 PAID, Order APPROVED, selected plan ACTIVE, siblings REJECTED, and delete expiry/reconciliation tasks.
-- Definite decline changes the session to DECLINED but leaves installment #1 SCHEDULED and the plan SELECTED. Before expiry, a retry creates a new session; after expiry only Order becomes EXPIRED.
+- Definite decline changes the session to DECLINED and leaves installment #1 SCHEDULED and the plan SELECTED. Before expiry, a retry creates a new session. At or after expiry, the same transaction also changes a still-NEW Order to EXPIRED.
 
 ## 5. Order expiry
 
 Expiry will have two guards:
 
 - Every activation command checks derived `createdAt + offerTtl` transactionally, so cleanup delay cannot allow a late attempt.
-- A minute scheduler consumes due durable expiry tasks and conditionally changes eligible NEW Orders to EXPIRED.
+- A minute scheduler consumes each due durable expiry task once. Without a CREATED/PENDING first-payment session it changes an eligible NEW Order to EXPIRED. With an in-progress session it deletes the task and transfers responsibility to callback/reconciliation.
 
-Commands derive actionability from the parent Order: only NEW and unexpired Orders can start activation. The race between the deadline and an already SELECTED/PENDING first payment remains part of the next result-handling design.
+Commands derive actionability from the parent Order: only NEW and unexpired Orders can start a new payment session. Once a session has started, crossing the deadline does not invalidate its eventual success or decline.
 
 ## 6. Later scheduled collection
 
@@ -115,7 +115,7 @@ The task table supplies timing and restart safety without adding a redundant act
 - All three policies start on the Moscow purchase date and use exact 14/28-day gaps.
 - Every schedule sum equals Order Money, including uneven division.
 - Invalid currency precision and Order amounts below `1.00` of the selected currency are rejected.
-- First-payment failure never returns the plan to DRAFT: before expiry it permits another attempt on the same SELECTED plan; after expiry the Order becomes EXPIRED and the plan remains historical SELECTED.
+- First-payment failure never returns the plan to DRAFT: before expiry it permits another attempt on the same SELECTED plan. After expiry the dedicated worker marks the Order EXPIRED once no first-payment session remains in progress; the plan remains historical SELECTED.
 - First success atomically produces Order APPROVED, one ACTIVE plan, siblings REJECTED, and installment #1 PAID.
 - Expiry leaves plans DRAFT but prevents activation.
 - Two plans cannot collect first installments concurrently for one Order.

@@ -1,6 +1,7 @@
 package dev.kretova.paymentplan.plan.persistence
 
 import dev.kretova.paymentplan.order.domain.OrderId
+import dev.kretova.paymentplan.plan.domain.InstallmentId
 import dev.kretova.paymentplan.plan.domain.PaymentPlan
 import dev.kretova.paymentplan.plan.domain.PaymentPlanId
 import dev.kretova.paymentplan.plan.domain.PaymentPlanRepository
@@ -29,6 +30,9 @@ class JpaPaymentPlanRepository(
 
 	override fun findOrderIdByPlanId(id: PaymentPlanId): OrderId? =
 		planRepository.findOrderIdByPlanId(id.value)?.let(::OrderId)
+
+	override fun findPlanIdByInstallmentId(id: InstallmentId): PaymentPlanId? =
+		installmentRepository.findPlanIdByInstallmentId(id.value)?.let(::PaymentPlanId)
 
 	override fun findAllByOrderId(orderId: OrderId): List<PaymentPlan> {
 		val entities = planRepository.findAllByOrderId(orderId.value)

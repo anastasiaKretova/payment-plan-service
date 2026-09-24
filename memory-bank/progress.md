@@ -38,10 +38,14 @@
 - Full 29-test suite remains green after the schedule-rounding refinement; this refinement is not committed yet
 - Phase 5A activation implemented: SELECTED state, parent-Order lock, partial unique SELECTED/ACTIVE index, generated activate endpoint, local stub, and HTTP neighbor adapter
 - PaymentSession model refinement: external transaction state moved off Installment into one-to-many `payment_sessions`; retries use new session ids/redirects while duplicate delivery reuses the current session
-- Full 34-test suite is green, including the outbound HTTP contract and direct PostgreSQL uniqueness check; Phase 5A remains uncommitted pending review
+- Full 34-test suite is green for committed activation and PaymentSession history
+- Phase 5B callback implemented with token authentication, atomic success finalization, deadline-aware decline handling, and duplicate-result idempotency
+- Deadline rule refined: it gates only new PaymentSession creation. An in-progress payment may finish after the deadline; its late success approves Order and its late decline expires Order.
+- Redundant public Order-not-found branches after FK-backed plan lookup were replaced by internal invariant checks; Order now owns the reusable payment-start guard.
+- Full 42-test suite is green after the refinement; Phase 5B remains uncommitted pending review.
 
 ## In progress
-- Phase 5A is ready for review. Next separate step is asynchronous first-payment callback/reconciliation; expiry queue and later scheduled collection follow after that.
+- Phase 5B callback is complete. Next separate step is the durable one-shot Order expiry queue/worker; reconciliation for missing callbacks follows immediately because payment processing owns completion after an expiry task encounters a CREATED/PENDING session.
 
 ## Not started
 - BUILD Phases 5–6 (activation/expiration/collection and hardening)

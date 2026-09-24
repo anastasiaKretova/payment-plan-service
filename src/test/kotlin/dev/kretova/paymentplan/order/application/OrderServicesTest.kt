@@ -10,6 +10,7 @@ import dev.kretova.paymentplan.plan.domain.PaymentPlan
 import dev.kretova.paymentplan.plan.domain.PaymentPlanFactory
 import dev.kretova.paymentplan.plan.domain.PaymentPlanId
 import dev.kretova.paymentplan.plan.domain.PaymentPlanRepository
+import dev.kretova.paymentplan.plan.domain.InstallmentId
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.ZoneId
@@ -97,6 +98,9 @@ private class InMemoryPaymentPlanRepository : PaymentPlanRepository {
 	}
 
 	override fun findById(id: PaymentPlanId): PaymentPlan? = plans[id]
+
+	override fun findPlanIdByInstallmentId(id: InstallmentId): PaymentPlanId? =
+		plans.values.firstOrNull { plan -> plan.installments.any { installment -> installment.id == id } }?.id
 
 	override fun findAllByOrderId(orderId: OrderId): List<PaymentPlan> =
 		plans.values.filter { plan -> plan.orderId == orderId }

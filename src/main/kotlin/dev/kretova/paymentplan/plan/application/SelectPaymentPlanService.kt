@@ -5,7 +5,6 @@ import dev.kretova.paymentplan.common.error.DomainNotFoundException
 import dev.kretova.paymentplan.common.time.Clock
 import dev.kretova.paymentplan.order.domain.Order
 import dev.kretova.paymentplan.order.domain.OrderRepository
-import dev.kretova.paymentplan.order.domain.OrderStatus
 import dev.kretova.paymentplan.plan.domain.PaymentPlan
 import dev.kretova.paymentplan.plan.domain.PaymentPlanId
 import dev.kretova.paymentplan.plan.domain.PaymentPlanRepository
@@ -33,29 +32,25 @@ class SelectPaymentPlanService(
 	fun execute(planId: PaymentPlanId): SelectedPaymentPlan {
 		val orderId = paymentPlanRepository.findOrderIdByPlanId(planId)
 			?: throw planNotFound(planId)
-		val order = orderRepository.findByIdForUpdate(orderId)
-			?: throw DomainNotFoundException(
-				code = "ORDER_NOT_FOUND",
-				message = "Order ${orderId.value} was not found",
-			)
-
-		if (order.status != OrderStatus.NEW) {
-			throw DomainConflictException(
-				code = "ORDER_NOT_NEW",
-				message = "A payment plan can only be selected for a NEW order",
-			)
-		}
-		val now = clock.now()
-		if (!now.isBefore(order.expiresAt)) {
-			throw DomainConflictException(
-				code = "ORDER_OFFER_EXPIRED",
-				message = "The order payment offer has expired",
-			)
+		val order = checkNotNull(orderRepository.findByIdForUpdate(orderId)) {
+			"Order ${orderId.value} referenced by payment plan ${planId.value} does not exist"
 		}
 
 		val plans = paymentPlanRepository.findAllByOrderId(order.id)
 		val target = plans.firstOrNull { plan -> plan.id == planId }
 			?: throw planNotFound(planId)
+		val firstInstallment = target.installments.first()
+		val inProgressSession = if (target.status == PaymentPlanStatus.SELECTED) {
+			paymentSessionRepository.findInProgressByInstallmentId(firstInstallment.id)
+		} else {
+			null
+		}
+		if (inProgressSession != null) {
+			return SelectedPaymentPlan(order, target, inProgressSession)
+		}
+
+		val now = clock.now()
+		order.requirePaymentCanStart(now)
 
 		val selected = if (target.status == PaymentPlanStatus.SELECTED) {
 			target
@@ -72,13 +67,11 @@ class SelectPaymentPlanService(
 			target.select().also(paymentPlanRepository::save)
 		}
 
-		val firstInstallment = selected.installments.first()
-		val session = paymentSessionRepository.findInProgressByInstallmentId(firstInstallment.id)
-			?: PaymentSession.create(
-				id = PaymentSessionId.new(),
-				installmentId = firstInstallment.id,
-				createdAt = now,
-			).also(paymentSessionRepository::save)
+		val session = PaymentSession.create(
+			id = PaymentSessionId.new(),
+			installmentId = firstInstallment.id,
+			createdAt = now,
+		).also(paymentSessionRepository::save)
 
 		return SelectedPaymentPlan(order, selected, session)
 	}

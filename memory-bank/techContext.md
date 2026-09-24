@@ -34,11 +34,12 @@
 - Schedule policies: fixed in code for v1 — `(4, 14 days)`, `(4, 28 days)`, `(6, 28 days)`; first due on the order creation date
 - Currency: ISO 4217 codes with exactly two fraction digits; amount scale greater than 2 is invalid
 - Main application class stays in root package `dev.kretova.paymentplan`; application-edge jobs/config live under `application/`
-- Activation uses an explicit SELECTED plan state: while Order is NEW/unexpired, lock the Order, persist DRAFT → SELECTED and a CREATED PaymentSession, call the neighbor outside the transaction, then persist its external transaction id and PENDING session state. Installment stays SCHEDULED until a successful callback.
+- Activation uses an explicit SELECTED plan state: while Order is NEW/unexpired, lock the Order, persist DRAFT → SELECTED and a CREATED PaymentSession, call the neighbor outside the transaction, then persist its external transaction id and PENDING session state. A replay may reuse that already-started session after the deadline; only creation of a new session is blocked. Installment stays SCHEDULED until a successful callback.
+- Callback endpoint: generated `POST /internal/payment-sessions/result`, required `X-Payment-Callback-Token` from `PAYMENT_CALLBACK_TOKEN`, and terminal SUCCEEDED/DECLINED result body.
 - JPA layer uses ordinary amount/currency columns and maps them to domain Money; domain types remain persistence-agnostic.
 - Collector: HTTP RestClient adapter plus configurable local stub; no internal job-trigger HTTP endpoint in v1.
 - Concurrency: parent-Order lock plus unique SELECTED/ACTIVE plan index, one CREATED/PENDING PaymentSession per installment, and no open DB transaction during network calls.
-- Expiry: public `expiresAt` is derived from `createdAt + 30 minutes`. Phase 5 adds a PostgreSQL-backed `order_expiration_tasks` work queue, inserted with Order creation and removed on approval. Workers claim due tasks in bounded batches through an `execute_at` index and `FOR UPDATE SKIP LOCKED`; they do not scan Orders.
+- Expiry: public `expiresAt` is derived from `createdAt + 30 minutes`. Phase 5 adds a PostgreSQL-backed `order_expiration_tasks` work queue, inserted with Order creation. Workers claim due tasks once in bounded batches through an `execute_at` index and `FOR UPDATE SKIP LOCKED`; they do not scan Orders. Without a CREATED/PENDING first-payment session the worker expires Order. With one, it deletes the task and transfers finalization to callback/reconciliation; a late decline expires Order and a late success approves it.
 - Existing skeleton: Boot 4.1.1, Kotlin 2.3.21, Java 21, webmvc, validation, actuator
 - Source control: private GitHub repository `https://github.com/anastasiaKretova/payment-plan-service`, default branch `main`
 - Colima compatibility: Gradle tests use its local Docker socket as a fallback only when `DOCKER_HOST` is absent and the socket exists

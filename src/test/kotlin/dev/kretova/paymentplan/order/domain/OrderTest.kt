@@ -32,6 +32,25 @@ class OrderTest {
 	}
 
 	@Test
+	fun `approves NEW order`() {
+		val approved = newOrder().approve()
+
+		assertEquals(OrderStatus.APPROVED, approved.status)
+	}
+
+	@Test
+	fun `allows payment to start only before offer deadline`() {
+		val order = newOrder()
+
+		order.requirePaymentCanStart(order.expiresAt.minusSeconds(1))
+		val error = assertFailsWith<DomainConflictException> {
+			order.requirePaymentCanStart(order.expiresAt)
+		}
+
+		assertEquals("ORDER_OFFER_EXPIRED", error.code)
+	}
+
+	@Test
 	fun `does not expire order before its deadline`() {
 		val error = assertFailsWith<DomainConflictException> {
 			newOrder().expire(createdAt.plusSeconds(29 * 60))

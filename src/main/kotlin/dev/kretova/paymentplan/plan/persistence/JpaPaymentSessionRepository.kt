@@ -23,6 +23,9 @@ class JpaPaymentSessionRepository(
 			.map(PaymentSessionEntity::toDomain)
 			.orElse(null)
 
+	override fun findByExternalTransactionId(transactionId: String): PaymentSession? =
+		springDataRepository.findByExternalTransactionId(transactionId)?.toDomain()
+
 	override fun findInProgressByInstallmentId(installmentId: InstallmentId): PaymentSession? =
 		springDataRepository.findFirstByInstallmentIdAndStatusIn(installmentId.value, IN_PROGRESS_STATUSES)
 			?.toDomain()

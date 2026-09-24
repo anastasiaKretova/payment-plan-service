@@ -7,6 +7,7 @@ info:
 tags:
   - name: Orders
   - name: Plans
+  - name: Internal
 
 paths:
   /orders/create:
@@ -115,6 +116,48 @@ paths:
                 $ref: '#/components/schemas/ApiErrorResponse'
         '502':
           description: The neighboring payment service is unavailable or returned an invalid response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+
+  /internal/payment-sessions/result:
+    post:
+      tags: [Internal]
+      operationId: recordPaymentSessionResult
+      summary: Apply a terminal first-payment result from the neighboring payment service
+      parameters:
+        - name: X-Payment-Callback-Token
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentSessionResultRequest'
+      responses:
+        '200':
+          description: Result was applied or had already been applied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentSessionResultResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: Callback authentication failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Result conflicts with the current payment state
           content:
             application/json:
               schema:
@@ -276,6 +319,25 @@ components:
           type: string
           format: uri
 
+    PaymentSessionResultRequest:
+      type: object
+      required: [transactionId, status]
+      properties:
+        transactionId:
+          type: string
+          minLength: 1
+        status:
+          $ref: '#/components/schemas/PaymentSessionResultStatus'
+
+    PaymentSessionResultResponse:
+      type: object
+      required: [transactionId, status]
+      properties:
+        transactionId:
+          type: string
+        status:
+          $ref: '#/components/schemas/PaymentSessionResultStatus'
+
     InstallmentResponse:
       type: object
       required: [id, sequenceNumber, money, dueDate, status]
@@ -313,7 +375,7 @@ components:
 
     PaymentPlanStatus:
       type: string
-      enum: [DRAFT, SELECTED, ACTIVE]
+      enum: [DRAFT, SELECTED, ACTIVE, REJECTED]
 
     InstallmentStatus:
       type: string
@@ -322,6 +384,10 @@ components:
     PaymentSessionStatus:
       type: string
       enum: [PENDING]
+
+    PaymentSessionResultStatus:
+      type: string
+      enum: [SUCCEEDED, DECLINED]
 
     ScheduleType:
       type: string

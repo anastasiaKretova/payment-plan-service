@@ -24,6 +24,34 @@ class PaymentPlan private constructor(
 		return PaymentPlan(id, orderId, scheduleType, PaymentPlanStatus.SELECTED, installments)
 	}
 
+	fun activateAfterFirstPayment(): PaymentPlan {
+		if (status != PaymentPlanStatus.SELECTED) {
+			throw DomainConflictException(
+				code = "PAYMENT_PLAN_NOT_SELECTED",
+				message = "Only a SELECTED payment plan can become active",
+			)
+		}
+
+		val paidInstallments = installments.mapIndexed { index, installment ->
+			if (index == 0) installment.pay() else installment
+		}
+		return PaymentPlan(id, orderId, scheduleType, PaymentPlanStatus.ACTIVE, paidInstallments)
+	}
+
+	fun reject(): PaymentPlan {
+		if (status == PaymentPlanStatus.REJECTED) {
+			return this
+		}
+		if (status != PaymentPlanStatus.DRAFT) {
+			throw DomainConflictException(
+				code = "PAYMENT_PLAN_NOT_DRAFT",
+				message = "Only a DRAFT payment plan can be rejected",
+			)
+		}
+
+		return PaymentPlan(id, orderId, scheduleType, PaymentPlanStatus.REJECTED, installments)
+	}
+
 	companion object {
 		fun draft(
 			id: PaymentPlanId,

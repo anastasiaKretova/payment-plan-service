@@ -4,4 +4,5 @@ enum class PaymentPlanStatus {
 	DRAFT,
 	SELECTED,
 	ACTIVE,
+	REJECTED,
 }

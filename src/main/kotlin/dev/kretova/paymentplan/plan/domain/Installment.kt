@@ -1,6 +1,7 @@
 package dev.kretova.paymentplan.plan.domain
 
 import dev.kretova.paymentplan.common.error.DomainValidationException
+import dev.kretova.paymentplan.common.error.DomainConflictException
 import dev.kretova.paymentplan.common.money.Money
 import java.time.LocalDate
 
@@ -18,6 +19,20 @@ class Installment private constructor(
 				message = "Installment sequence number must be positive",
 			)
 		}
+	}
+
+	fun pay(): Installment {
+		if (status == InstallmentStatus.PAID) {
+			return this
+		}
+		if (status != InstallmentStatus.SCHEDULED) {
+			throw DomainConflictException(
+				code = "INSTALLMENT_NOT_PAYABLE",
+				message = "Only a SCHEDULED installment can be paid",
+			)
+		}
+
+		return Installment(id, sequenceNumber, money, dueDate, InstallmentStatus.PAID)
 	}
 
 	companion object {

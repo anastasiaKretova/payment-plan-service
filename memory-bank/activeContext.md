@@ -1,10 +1,10 @@
 # Active Context
 
 ## Current Focus
-**BUILD Phase 5A is implemented and awaiting review**: plan selection and first-payment session creation are complete. Next separate step: asynchronous first-payment result handling; expiry and later collection remain subsequent steps.
+**BUILD Phase 5B is implemented**: plan selection, PaymentSession history, and authenticated first-payment result callback are complete. Next separate step: durable one-shot Order expiry worker; PaymentSession reconciliation follows it.
 
 ## Status
-Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–4 and Phase 5A activation are implemented.
+Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–4 and Phase 5A are committed, Phase 5B callback is implemented.
 
 ## Latest Changes
 - Wrote implementation plan: 6 phases, tables, REST sketch, Testcontainers, no refunds in v1.
@@ -55,11 +55,15 @@ Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–4 and Phas
 - Revised schedule rounding: equal regular installments are rounded up to minor units and the final installment receives the smaller remainder (`100.00 / 6 = 16.67 × 5 + 16.65`).
 - Re-verified the full 29-test suite after the rounding change on 2026-09-23; the change remains uncommitted pending user approval.
 - Phase 5 activation direction updated: the endpoint only persists `SELECTED`, starts a neighbor-owned payment session, and returns it. Final payment outcomes are applied asynchronously; merchants poll the plan resource. Payment-method selection remains entirely the neighbor's responsibility.
-- Implemented generated `POST /plans/{planId}/activate`: lock the parent Order, enforce NEW/unexpired state, persist `DRAFT → SELECTED`, persist a local PaymentSession before the network call, call the neighbor outside the transaction, and record its transaction on the session. Installment remains SCHEDULED.
+- Implemented generated `POST /plans/{planId}/activate`: lock the parent Order, enforce NEW/unexpired state before creating a new session, persist `DRAFT → SELECTED`, persist a local PaymentSession before the network call, call the neighbor outside the transaction, and record its transaction on the session. Replaying an already-started session remains valid after the deadline. Installment remains SCHEDULED.
 - Added a partial unique PostgreSQL index for at most one SELECTED/ACTIVE plan per Order. A same-plan retry is idempotent through the first installment id; selecting a sibling conflicts.
-- Added a default local stub plus an HTTP `RestClient` adapter selected with `PAYMENT_SERVICE_MODE=http`; the assumed neighbor endpoint is `POST /payment-sessions` with `Idempotency-Key` equal to the installment UUID.
+- Added a default local stub plus an HTTP `RestClient` adapter selected with `PAYMENT_SERVICE_MODE=http`; the assumed neighbor endpoint is `POST /payment-sessions` with `Idempotency-Key` equal to the local PaymentSession UUID.
 - Locked background-result direction without implementing it in this step: signed webhook/event is primary, while bounded periodic reconciliation of persisted PENDING transaction ids is the recovery path.
-- Verified all 34 tests on 2026-09-23, including generated activation REST, real HTTP-adapter request shape, PostgreSQL persistence, and the partial unique index. Changes remain uncommitted pending user approval.
-- Locked first-payment decline semantics: never return the chosen plan to DRAFT. Before the deadline, reset installment #1 for another attempt on the same SELECTED plan; after the deadline, expire only the Order and retain SELECTED as historical choice.
+- Verified all 34 tests for the committed Phase 5A activation and PaymentSession model (`5f6e1b3`).
+- Locked first-payment decline semantics: never return the chosen plan to DRAFT and never mutate the installment away from SCHEDULED. Before the deadline, allow another PaymentSession on the same SELECTED plan; at or after the deadline, a decline also expires a still-NEW Order.
 - Corrected the payment model before callback work: Installment is one obligation and may have many PaymentSessions. Each retry creates a new session/idempotency key and redirect; DECLINED sessions remain as history, while the installment stays SCHEDULED until one session succeeds.
-- Implemented the PaymentSession refactor with `payment_sessions`, per-session idempotency, one non-terminal session per installment, and no PENDING Installment state. Full suite remains green on 2026-09-24; changes are uncommitted pending review.
+- Implemented and committed the PaymentSession refactor with `payment_sessions`, per-session idempotency, one non-terminal session per installment, and no PENDING Installment state (`5f6e1b3`).
+- Implemented generated `POST /internal/payment-sessions/result` with a configured callback token. SUCCEEDED atomically updates session, installment, Order, selected plan, and sibling plans; DECLINED changes only the session.
+- Locked the deadline boundary: only starting a new PaymentSession is forbidden at/after `expiresAt`; an already-started session may finish later. The expiry task runs once: it expires Order when no session is in progress, otherwise removes itself and transfers responsibility to payment result processing. Late success approves Order; late decline expires it.
+- Replaced repeated public `ORDER_NOT_FOUND` branches after a plan FK lookup with internal invariant checks and centralized payment-start status/time validation in Order.
+- Callback processing is idempotent for duplicate terminal events and rejects conflicting results. All 42 tests pass after the deadline-rule refinement; callback changes remain uncommitted pending review.

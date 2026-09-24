@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 
 class PaymentSessionTest {
 	@Test
@@ -31,5 +32,19 @@ class PaymentSessionTest {
 
 		assertEquals(PaymentSessionStatus.PENDING, pending.status)
 		assertEquals("transaction-42", pending.externalTransactionId)
+	}
+
+	@Test
+	fun `completes pending session with terminal result`() {
+		val pending = PaymentSession.create(
+			PaymentSessionId.new(),
+			InstallmentId.new(),
+			Instant.parse("2026-09-24T10:00:00Z"),
+		).markPending("transaction-42")
+
+		val succeeded = pending.succeed()
+		assertEquals(PaymentSessionStatus.SUCCEEDED, succeeded.status)
+		assertEquals(PaymentSessionStatus.DECLINED, pending.decline().status)
+		assertSame(succeeded, succeeded.succeed())
 	}
 }

@@ -50,6 +50,24 @@ class PaymentPlanFactoryTest {
 	}
 
 	@Test
+	fun `activates selected plan by paying first installment`() {
+		val selected = factory.createDrafts(order(BigDecimal("100.00"))).first().select()
+
+		val active = selected.activateAfterFirstPayment()
+
+		assertEquals(PaymentPlanStatus.ACTIVE, active.status)
+		assertEquals(InstallmentStatus.PAID, active.installments.first().status)
+		assertTrue(active.installments.drop(1).all { installment -> installment.status == InstallmentStatus.SCHEDULED })
+	}
+
+	@Test
+	fun `rejects unselected draft plan`() {
+		val draft = factory.createDrafts(order(BigDecimal("100.00"))).first()
+
+		assertEquals(PaymentPlanStatus.REJECTED, draft.reject().status)
+	}
+
+	@Test
 	fun `rejects installment dates outside policy interval`() {
 		val installments = installmentsFor(SchedulePolicy.PAY_IN_4_BIWEEKLY).toMutableList()
 		installments[2] = Installment.scheduled(

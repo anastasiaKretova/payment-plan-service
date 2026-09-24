@@ -11,5 +11,7 @@ interface PaymentPlanRepository {
 
 	fun findOrderIdByPlanId(id: PaymentPlanId): OrderId? = findById(id)?.orderId
 
+	fun findPlanIdByInstallmentId(id: InstallmentId): PaymentPlanId?
+
 	fun findAllByOrderId(orderId: OrderId): List<PaymentPlan>
 }
