@@ -1,9 +1,9 @@
 package dev.kretova.paymentplan.plan.integration
 
 import dev.kretova.paymentplan.common.error.ExternalServiceException
-import dev.kretova.paymentplan.plan.application.PaymentSession
 import dev.kretova.paymentplan.plan.application.PaymentSessionGateway
 import dev.kretova.paymentplan.plan.application.StartPaymentSessionCommand
+import dev.kretova.paymentplan.plan.application.StartedPaymentSession
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.stereotype.Component
@@ -21,11 +21,11 @@ class HttpPaymentSessionGateway(
 ) : PaymentSessionGateway {
 	private val restClient = restClientBuilder.baseUrl(baseUrl).build()
 
-	override fun start(command: StartPaymentSessionCommand): PaymentSession {
+	override fun start(command: StartPaymentSessionCommand): StartedPaymentSession {
 		try {
 			val response = restClient.post()
 				.uri("/payment-sessions")
-				.header("Idempotency-Key", command.installmentId.value.toString())
+				.header("Idempotency-Key", command.sessionId.value.toString())
 				.body(
 					CreatePaymentSessionRequest(
 						orderId = command.orderId.value,
@@ -53,7 +53,7 @@ class HttpPaymentSessionGateway(
 				throw invalidResponse("Payment service returned an invalid redirect URL")
 			}
 
-			return PaymentSession(response.transactionId, redirectUrl)
+			return StartedPaymentSession(response.transactionId, redirectUrl)
 		} catch (exception: RestClientException) {
 			throw ExternalServiceException(
 				code = "PAYMENT_SERVICE_UNAVAILABLE",

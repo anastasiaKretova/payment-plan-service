@@ -25,14 +25,30 @@ CREATE UNIQUE INDEX payment_plans_one_selected_or_active_per_order_idx
 
 CREATE TABLE installments
 (
-    id                      UUID           PRIMARY KEY,
-    plan_id                 UUID           NOT NULL REFERENCES payment_plans (id) ON DELETE CASCADE,
-    sequence_number         INTEGER        NOT NULL CHECK (sequence_number > 0),
-    amount                  NUMERIC(19, 2) NOT NULL CHECK (amount > 0),
-    currency                VARCHAR(3)     NOT NULL,
-    due_date                DATE           NOT NULL,
-    status                  VARCHAR(32)    NOT NULL CHECK (status IN ('SCHEDULED', 'PENDING')),
-    external_transaction_id VARCHAR(255),
+    id              UUID           PRIMARY KEY,
+    plan_id         UUID           NOT NULL REFERENCES payment_plans (id) ON DELETE CASCADE,
+    sequence_number INTEGER        NOT NULL CHECK (sequence_number > 0),
+    amount          NUMERIC(19, 2) NOT NULL CHECK (amount > 0),
+    currency        VARCHAR(3)     NOT NULL,
+    due_date        DATE           NOT NULL,
+    status          VARCHAR(32)    NOT NULL CHECK (status IN ('SCHEDULED', 'PAID')),
 
     CONSTRAINT installments_plan_sequence_unique UNIQUE (plan_id, sequence_number)
 );
+
+CREATE TABLE payment_sessions
+(
+    id                      UUID         PRIMARY KEY,
+    installment_id          UUID         NOT NULL REFERENCES installments (id),
+    external_transaction_id VARCHAR(255),
+    status                  VARCHAR(32)  NOT NULL CHECK (status IN ('CREATED', 'PENDING', 'DECLINED', 'SUCCEEDED')),
+    created_at              TIMESTAMPTZ  NOT NULL
+);
+
+CREATE UNIQUE INDEX payment_sessions_one_in_progress_per_installment_idx
+    ON payment_sessions (installment_id)
+    WHERE status IN ('CREATED', 'PENDING');
+
+CREATE UNIQUE INDEX payment_sessions_external_transaction_id_unique_idx
+    ON payment_sessions (external_transaction_id)
+    WHERE external_transaction_id IS NOT NULL;

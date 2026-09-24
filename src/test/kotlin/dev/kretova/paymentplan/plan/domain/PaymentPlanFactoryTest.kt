@@ -1,6 +1,5 @@
 package dev.kretova.paymentplan.plan.domain
 
-import dev.kretova.paymentplan.common.error.DomainConflictException
 import dev.kretova.paymentplan.common.error.DomainValidationException
 import dev.kretova.paymentplan.common.money.Money
 import dev.kretova.paymentplan.order.domain.CustomerId
@@ -48,30 +47,6 @@ class PaymentPlanFactoryTest {
 
 		assertEquals(listOf(1667L, 1667L, 1667L, 1667L, 1667L, 1665L), sixPartPlan.installments.map { it.money.minorUnits })
 		assertEquals(10_000L, sixPartPlan.installments.sumOf { it.money.minorUnits })
-	}
-
-	@Test
-	fun `selects plan before starting first payment`() {
-		val draft = factory.createDrafts(order(BigDecimal("100.00"))).first()
-
-		val selected = draft.select()
-		val withPayment = selected.startFirstPayment("transaction-42")
-
-		assertEquals(PaymentPlanStatus.SELECTED, withPayment.status)
-		assertEquals(InstallmentStatus.PENDING, withPayment.installments.first().status)
-		assertEquals("transaction-42", withPayment.installments.first().externalTransactionId)
-		assertTrue(withPayment.installments.drop(1).all { it.status == InstallmentStatus.SCHEDULED })
-	}
-
-	@Test
-	fun `does not start payment for draft plan`() {
-		val draft = factory.createDrafts(order(BigDecimal("100.00"))).first()
-
-		val error = assertFailsWith<DomainConflictException> {
-			draft.startFirstPayment("transaction-42")
-		}
-
-		assertEquals("PAYMENT_PLAN_NOT_SELECTED", error.code)
 	}
 
 	@Test

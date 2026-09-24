@@ -17,7 +17,9 @@ import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
 import java.math.BigDecimal
+import java.util.UUID
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -113,33 +115,77 @@ class PaymentPlanRestApiTests {
 		)
 		val selectedPlan = created.plans.first()
 		val otherPlan = created.plans[1]
-		val expectedTransactionId = "payment-${selectedPlan.installments.first().id.value}"
 
-		mockMvc.post("/plans/${selectedPlan.id.value}/activate")
+		val firstActivation = mockMvc.post("/plans/${selectedPlan.id.value}/activate")
 			.andExpect {
 				status { isAccepted() }
 				jsonPath("$.planId") { value(selectedPlan.id.value.toString()) }
 				jsonPath("$.planStatus") { value("SELECTED") }
-				jsonPath("$.payment.transactionId") { value(expectedTransactionId) }
+				jsonPath("$.payment.transactionId") { isNotEmpty() }
 				jsonPath("$.payment.status") { value("PENDING") }
-				jsonPath("$.payment.redirectUrl") {
-					value("https://payments.local/checkout/$expectedTransactionId")
-				}
+				jsonPath("$.payment.redirectUrl") { isNotEmpty() }
 			}
+			.andReturn()
+		val expectedTransactionId = com.jayway.jsonpath.JsonPath.read<String>(
+			firstActivation.response.contentAsString,
+			"$.payment.transactionId",
+		)
 
 		mockMvc.get("/plans/${selectedPlan.id.value}")
 			.andExpect {
 				status { isOk() }
 				jsonPath("$.status") { value("SELECTED") }
-				jsonPath("$.installments[0].status") { value("PENDING") }
+				jsonPath("$.installments[0].status") { value("SCHEDULED") }
 				jsonPath("$.installments[1].status") { value("SCHEDULED") }
 			}
+		kotlin.test.assertEquals(
+			1,
+			jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM payment_sessions WHERE installment_id = ?",
+				Int::class.java,
+				selectedPlan.installments.first().id.value,
+			),
+		)
 
 		mockMvc.post("/plans/${selectedPlan.id.value}/activate")
 			.andExpect {
 				status { isAccepted() }
 				jsonPath("$.payment.transactionId") { value(expectedTransactionId) }
 			}
+		assertFailsWith<DataIntegrityViolationException> {
+			jdbcTemplate.update(
+				"""
+				INSERT INTO payment_sessions (id, installment_id, status, created_at)
+				VALUES (?, ?, 'CREATED', NOW())
+				""".trimIndent(),
+				UUID.randomUUID(),
+				selectedPlan.installments.first().id.value,
+			)
+		}
+
+		jdbcTemplate.update(
+			"UPDATE payment_sessions SET status = 'DECLINED' WHERE external_transaction_id = ?",
+			expectedTransactionId,
+		)
+		val retryActivation = mockMvc.post("/plans/${selectedPlan.id.value}/activate")
+			.andExpect {
+				status { isAccepted() }
+				jsonPath("$.planStatus") { value("SELECTED") }
+			}
+			.andReturn()
+		val retryTransactionId = com.jayway.jsonpath.JsonPath.read<String>(
+			retryActivation.response.contentAsString,
+			"$.payment.transactionId",
+		)
+		assertNotEquals(expectedTransactionId, retryTransactionId)
+		kotlin.test.assertEquals(
+			2,
+			jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM payment_sessions WHERE installment_id = ?",
+				Int::class.java,
+				selectedPlan.installments.first().id.value,
+			),
+		)
 
 		mockMvc.post("/plans/${otherPlan.id.value}/activate")
 			.andExpect {

@@ -32,7 +32,7 @@ Workflow: **VAN → PLAN → CREATIVE → BUILD → REFLECT**
 - [x] `POST /plans/{planId}/activate` atomically changes the chosen plan `DRAFT → SELECTED`, then creates the first-payment session with the neighboring payment service and returns that transaction/session to the frontend without waiting for payment completion. At most one SELECTED/ACTIVE plan per order.
 - [ ] A signed external callback/event applies the first-payment result; bounded reconciliation of persisted PENDING transactions is the fallback. Success atomically marks the installment `PAID`, Order `APPROVED`, selected plan `ACTIVE`, and sibling drafts `REJECTED`.
 - [ ] Plan completes when all its installments are `PAID`: `ACTIVE → COMPLETED`.
-- [ ] **Daily job at 02:00 Europe/Moscow** scans ACTIVE plans for due `SCHEDULED`/`OVERDUE` installments and stale `PENDING` attempts. Claim via conditional update to `PENDING`, call the neighbor outside the DB transaction with a stable per-installment `collectionKey`, then finalize. Success → `PAID` + `paidAt` + `externalPaymentId`; failure → `OVERDUE`; retries reuse the same key. Never collect `PAID`.
+- [ ] **Daily job at 02:00 Europe/Moscow** scans ACTIVE plans for due `SCHEDULED`/`OVERDUE` installments, creates PaymentSessions, and recovers stale CREATED/PENDING sessions. Installments never become PENDING; success changes them to PAID and failure may later make them OVERDUE.
 - [x] Generate exactly three immutable DRAFT schedules: 4 × every 14 days, 4 × every 28 days, 6 × every 28 days. The first installment is due on the Moscow order creation date; later dates add the fixed interval. Intervals are fixed days, not calendar months.
 - [x] Contract-first read APIs: order, list of plans (history), plan with installments.
 
@@ -110,7 +110,9 @@ dev.kretova.paymentplan
 
 **payment_plans:** `id`, `order_id`, `status`, `schedule_type`. Count and interval are derived from the schedule type; creation time is derived from Order. A partial unique index permits at most one SELECTED/ACTIVE row per Order.
 
-**installments:** `id`, `plan_id`, `sequence_number`, `amount`, `currency`, `due_date`, `status`, nullable `external_transaction_id`. The id appears when an installment becomes PENDING. FK to plan; loaded with plan aggregate.
+**installments:** `id`, `plan_id`, `sequence_number`, `amount`, `currency`, `due_date`, `status`. Attempt state and external ids do not belong to the obligation row.
+
+**payment_sessions:** `id`, `installment_id`, nullable `external_transaction_id`, `status`, `created_at`. One installment may have multiple sessions; session id is the neighbor idempotency key. Partial unique indexes permit at most one CREATED/PENDING session per installment and uniquely identify callbacks by external transaction id.
 
 ## REST v1 (locked in CREATIVE draft)
 
@@ -163,7 +165,8 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 - [x] Keep activation endpoint deferred to Phase 5 because DRAFT cannot become ACTIVE without successful first collection
 
 ### Phase 5 — Activation + expiration + collect + complete
-- [x] `PaymentSessionGateway` port, local stub, HTTP adapter, generated activation endpoint, parent-Order lock, PENDING transaction persistence, and partial unique SELECTED/ACTIVE index
+- [x] `PaymentSessionGateway` port, local stub, HTTP adapter, generated activation endpoint, parent-Order lock, and partial unique SELECTED/ACTIVE index
+- [x] Refactor external state from Installment into one-to-many PaymentSession history with per-session idempotency keys; Installment remains SCHEDULED until success
 - [ ] Signed first-payment callback/event consumer plus bounded reconciliation fallback
 - [ ] PostgreSQL-backed `order_expiration_tasks`: transactional enqueue/delete, due-time index, bounded `SKIP LOCKED` worker, and approval/expiry race tests
 - [ ] Daily scan job + PENDING/PAID/OVERDUE
@@ -183,7 +186,7 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 
 | Challenge | Mitigation |
 |---|---|
-| Double collect / lost response | Conditional claim to `PENDING`; stable per-installment `collectionKey`; stale-PENDING recovery; neighbor idempotency |
+| Double collect / lost response | One non-terminal PaymentSession per installment; stable per-session idempotency key; stale-session recovery |
 | Money vs JPA | Store `NUMERIC` + `VARCHAR(3)`; mapper at persistence boundary |
 | One SELECTED/ACTIVE | Parent-Order pessimistic lock plus partial unique index in Flyway |
 | Neighbor absent locally | Stub collector (success/fail by config) |

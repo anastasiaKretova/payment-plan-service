@@ -26,11 +26,11 @@
 - Order expiry leaves its plans DRAFT for historical display, but application rules make them non-actionable.
 - Post-v1, `DRAFT → CANCELLED` may represent anti-fraud/business rejection and `ACTIVE → CANCELLED` may represent a refund/reversal outcome. Neither transition is part of the v1 state machine.
 
-### Installment
+### Installment and PaymentSession
 
-- SELECTED first payment: `SCHEDULED → PENDING → PAID | SCHEDULED` (failure transition pending agreement).
-- Regular ACTIVE collection: `SCHEDULED | OVERDUE → PENDING → PAID | OVERDUE`.
-- Unknown external outcomes remain recoverable PENDING attempts and always reuse the same collection key.
+- Installment is the obligation/schedule row; PaymentSession is one request/session in the neighboring payment service.
+- One Installment has many sessions. Declines do not move the installment away from SCHEDULED; only a successful session changes it to PAID.
+- PaymentSession lifecycle: `CREATED → PENDING → SUCCEEDED | DECLINED`. Unknown external outcomes remain PENDING and reuse that session's UUID/idempotency key.
 
 ## Components and packages
 
@@ -83,6 +83,7 @@ The REST layer is contract-first. `src/main/openapi/payment-plan-service.yaml` i
 
 ```text
 PaymentSessionGateway.start(
+  attemptId,
   customerId,
   orderId,
   planId,
@@ -91,7 +92,7 @@ PaymentSessionGateway.start(
 ) -> transactionId, PENDING, redirectUrl
 ```
 
-- The HTTP adapter calls `POST /payment-sessions`; `Idempotency-Key` is the stable installment UUID.
+- The HTTP adapter calls `POST /payment-sessions`; `Idempotency-Key` is the stable UUID of one local PaymentSession.
 - The neighbor must return the same session for a repeated key. This covers a lost HTTP response or a failure between the external call and local persistence.
 - Only `externalTransactionId` is persisted locally. `redirectUrl` is returned to the frontend but is not business state and is not stored.
 - v1 includes an HTTP `RestClient` adapter selected with `PAYMENT_SERVICE_MODE=http` and a deterministic local stub used by default.
@@ -120,11 +121,20 @@ PaymentSessionGateway.start(
 
 ### `installments`
 
-`id`, `plan_id`, `sequence_number`, `amount NUMERIC(19,2)`, `currency VARCHAR(3)`, `due_date DATE`, `status`, nullable `external_transaction_id`
+`id`, `plan_id`, `sequence_number`, `amount NUMERIC(19,2)`, `currency VARCHAR(3)`, `due_date DATE`, `status`
 
 - Unique `(plan_id, sequence)`.
-- Implemented states are SCHEDULED and PENDING. The first-payment transaction id is stored when the session has been created; later result fields and scan indexes wait for the result-handling step.
+- Attempt/session state is not stored here. SCHEDULED describes an unpaid obligation; PAID is applied only after a successful attempt.
 - Plans are aggregate roots; installments are not exposed through an independent repository API.
+
+### `payment_sessions`
+
+Minimal proposed fields: `id`, `installment_id`, `external_transaction_id`, `status`, `created_at`.
+
+- `id` is generated and persisted before the network call and is also the neighbor idempotency key.
+- `external_transaction_id` is nullable until the create-session response is recorded and later identifies callbacks.
+- Keep at most one non-terminal CREATED/PENDING attempt per installment with a partial unique index.
+- A new retry after DECLINED creates a new row and therefore a new redirect; previous sessions remain as history.
 
 JPA records store amount and currency as ordinary columns and map them to/from domain `Money`. Do not annotate the domain `Money` value object as a JPA entity or expose JPA records through REST.
 
@@ -147,17 +157,17 @@ JPA records store amount and currency as ordinary columns and map them to/from d
 - Asynchronous successful-payment finalization must write PAID + APPROVED + ACTIVE + REJECTED atomically.
 - The partial unique SELECTED/ACTIVE index is the final database guard; constraint violations become a domain conflict.
 - A definite failure restores the DRAFT first installment to SCHEDULED.
-- An unknown result keeps the installment PENDING for recovery with the same key.
-- Later collection uses a conditional installment claim so overlapping job instances cannot both own a row.
+- An unknown result keeps the PaymentSession PENDING for recovery with the same key; Installment remains SCHEDULED.
+- Later collection creates/claims one non-terminal PaymentSession per installment, so overlapping job instances cannot both start collection.
 
 ## Scheduled work
 
 ### First-payment result processing (next step)
 
-- Primary path: receive a signed webhook or authenticated event from the neighboring payment service. Locate the PENDING installment by `external_transaction_id`, lock/reload its Order and plan, and apply a result only if the stored state still expects it.
-- Success finalization is one short transaction: installment PENDING → PAID, Order NEW → APPROVED, selected plan SELECTED → ACTIVE, sibling drafts → REJECTED, and removal of the Order expiry task.
-- A definite failure is also finalized conditionally; its exact SELECTED-plan retry/cancellation semantics must be agreed before implementation.
-- Recovery path: recording a payment session also creates a durable `payment_reconciliation_tasks(installment_id, execute_at)` row. A periodic worker claims a bounded due batch with `FOR UPDATE SKIP LOCKED`, calls the neighbor's status endpoint outside database transactions, then applies results through the same finalization use case as the webhook. Still-PENDING results move `execute_at` forward for backoff; a terminal callback/result deletes the task.
+- Primary path: receive a signed webhook or authenticated event from the neighboring payment service. Locate the PENDING PaymentSession by `external_transaction_id`, lock/reload its Order and plan, and apply a result only if the stored state still expects it.
+- Success finalization is one short transaction: session PENDING → SUCCEEDED, installment SCHEDULED → PAID, Order NEW → APPROVED, selected plan SELECTED → ACTIVE, sibling drafts → REJECTED, and removal of operational tasks.
+- A definite failure changes only the session PENDING → DECLINED. Before the deadline, only the same SELECTED plan may create another session. After the deadline, Order becomes EXPIRED while the plan remains SELECTED as history.
+- Recovery path: recording a payment session also creates a durable `payment_reconciliation_tasks(session_id, execute_at)` row. A periodic worker claims a bounded due batch with `FOR UPDATE SKIP LOCKED`, calls the neighbor's status endpoint outside database transactions, then applies results through the same finalization use case as the webhook.
 - Do not use in-memory timers or one thread per transaction. `@Scheduled` only wakes the worker; PostgreSQL owns the durable tasks, so restarts do not lose observations and the installment table does not need a broad status scan or a speculative `startedAt` field.
 
 - Due collection: daily at `02:00`, zone `Europe/Moscow`, for ACTIVE-plan SCHEDULED/OVERDUE rows with `dueDate <= today`.

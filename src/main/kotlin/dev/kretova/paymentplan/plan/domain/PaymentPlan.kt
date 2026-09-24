@@ -24,20 +24,6 @@ class PaymentPlan private constructor(
 		return PaymentPlan(id, orderId, scheduleType, PaymentPlanStatus.SELECTED, installments)
 	}
 
-	fun startFirstPayment(transactionId: String): PaymentPlan {
-		if (status != PaymentPlanStatus.SELECTED) {
-			throw DomainConflictException(
-				code = "PAYMENT_PLAN_NOT_SELECTED",
-				message = "The payment plan must be selected before payment can start",
-			)
-		}
-
-		val updatedInstallments = installments.mapIndexed { index, installment ->
-			if (index == 0) installment.startPayment(transactionId) else installment
-		}
-		return PaymentPlan(id, orderId, scheduleType, status, updatedInstallments)
-	}
-
 	companion object {
 		fun draft(
 			id: PaymentPlanId,

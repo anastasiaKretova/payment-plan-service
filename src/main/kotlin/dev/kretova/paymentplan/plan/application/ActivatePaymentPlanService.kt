@@ -23,6 +23,7 @@ class ActivatePaymentPlanService(
 		val firstInstallment = selected.plan.installments.first()
 		val session = paymentSessionGateway.start(
 			StartPaymentSessionCommand(
+				sessionId = selected.session.id,
 				orderId = selected.order.id,
 				planId = selected.plan.id,
 				installmentId = firstInstallment.id,
@@ -30,7 +31,7 @@ class ActivatePaymentPlanService(
 				money = firstInstallment.money,
 			),
 		)
-		val updated = recordPaymentSessionService.execute(planId, session.transactionId)
+		val updated = recordPaymentSessionService.execute(planId, selected.session.id, session.transactionId)
 
 		return ActivatedPaymentPlan(
 			planId = updated.id,

@@ -34,10 +34,10 @@
 - Schedule policies: fixed in code for v1 — `(4, 14 days)`, `(4, 28 days)`, `(6, 28 days)`; first due on the order creation date
 - Currency: ISO 4217 codes with exactly two fraction digits; amount scale greater than 2 is invalid
 - Main application class stays in root package `dev.kretova.paymentplan`; application-edge jobs/config live under `application/`
-- Activation uses an explicit SELECTED plan state: while Order is NEW/unexpired, lock the Order and persist DRAFT → SELECTED, call the neighbor outside the transaction, then persist installment #1 as PENDING with its external transaction id. A later callback/reconciliation step will apply the terminal result atomically.
+- Activation uses an explicit SELECTED plan state: while Order is NEW/unexpired, lock the Order, persist DRAFT → SELECTED and a CREATED PaymentSession, call the neighbor outside the transaction, then persist its external transaction id and PENDING session state. Installment stays SCHEDULED until a successful callback.
 - JPA layer uses ordinary amount/currency columns and maps them to domain Money; domain types remain persistence-agnostic.
 - Collector: HTTP RestClient adapter plus configurable local stub; no internal job-trigger HTTP endpoint in v1.
-- Concurrency: conditional installment claims, two-minute stale-PENDING recovery, and no open DB transaction during network calls. Cross-plan first-payment concurrency is intentionally unresolved until Phase 5; do not add speculative Order columns.
+- Concurrency: parent-Order lock plus unique SELECTED/ACTIVE plan index, one CREATED/PENDING PaymentSession per installment, and no open DB transaction during network calls.
 - Expiry: public `expiresAt` is derived from `createdAt + 30 minutes`. Phase 5 adds a PostgreSQL-backed `order_expiration_tasks` work queue, inserted with Order creation and removed on approval. Workers claim due tasks in bounded batches through an `execute_at` index and `FOR UPDATE SKIP LOCKED`; they do not scan Orders.
 - Existing skeleton: Boot 4.1.1, Kotlin 2.3.21, Java 21, webmvc, validation, actuator
 - Source control: private GitHub repository `https://github.com/anastasiaKretova/payment-plan-service`, default branch `main`

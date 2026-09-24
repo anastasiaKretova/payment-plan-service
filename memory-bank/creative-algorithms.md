@@ -50,18 +50,18 @@ One transaction:
 
 1. Resolve the parent Order id, lock the Order, and require Order NEW with `now < expiresAt`.
 2. Reload all plans after the lock.
-3. If this plan is already SELECTED, continue idempotently. Otherwise require it to be DRAFT and require no sibling SELECTED/ACTIVE plan.
-4. Persist DRAFT → SELECTED and commit. A partial unique index on `order_id` for SELECTED/ACTIVE rows is the database backstop.
+3. If this plan is already SELECTED, permit only another attempt on this same plan. Otherwise require it to be DRAFT and require no sibling SELECTED/ACTIVE plan.
+4. Persist DRAFT → SELECTED when needed, create a new local PaymentSession in CREATED with a new UUID, and commit. A partial unique index prevents more than one non-terminal session for the installment.
 
 ### External call (implemented)
 
-Call `PaymentSessionGateway.start` outside the transaction. The HTTP adapter sends `POST /payment-sessions` with the first installment UUID as `Idempotency-Key`. A lost response or retry must return the same neighbor-owned transaction.
+Call `PaymentSessionGateway.start` outside the transaction. The HTTP adapter sends `POST /payment-sessions` with local PaymentSession UUID as `Idempotency-Key`. Repeating delivery returns the same neighbor session; retrying after DECLINED creates another local session UUID and another redirect.
 
 ### Session-recording transaction (implemented)
 
-1. Lock the parent Order and reload the selected plan.
-2. Require the plan still SELECTED.
-3. Persist the returned transaction id and change installment #1 SCHEDULED → PENDING.
+1. Lock the parent Order and reload the selected plan and CREATED attempt.
+2. Require the plan still SELECTED and attempt still CREATED.
+3. Persist the returned transaction id and change the session CREATED → PENDING. Installment #1 remains SCHEDULED.
 4. Return `202 Accepted` with plan SELECTED and the neighbor's `transactionId`, PENDING status, and `redirectUrl`.
 
 The redirect URL is not persisted. Retrying the endpoint requests the same idempotent session from the neighbor and returns its current redirect URL.
@@ -71,7 +71,7 @@ The redirect URL is not persisted. Retrying the endpoint requests the same idemp
 - A signed callback/event is the primary result path. A durable PostgreSQL reconciliation task is the fallback when callbacks are missing.
 - Both paths call the same conditional finalizer so duplicate and out-of-order results are harmless.
 - Success must atomically mark installment #1 PAID, Order APPROVED, selected plan ACTIVE, siblings REJECTED, and delete expiry/reconciliation tasks.
-- Definite-failure and timeout semantics for the SELECTED plan must be agreed before implementation.
+- Definite decline changes the session to DECLINED but leaves installment #1 SCHEDULED and the plan SELECTED. Before expiry, a retry creates a new session; after expiry only Order becomes EXPIRED.
 
 ## 5. Order expiry
 
@@ -115,7 +115,7 @@ The task table supplies timing and restart safety without adding a redundant act
 - All three policies start on the Moscow purchase date and use exact 14/28-day gaps.
 - Every schedule sum equals Order Money, including uneven division.
 - Invalid currency precision and Order amounts below `1.00` of the selected currency are rejected.
-- First-payment failure follows the still-to-be-agreed SELECTED-plan rule and never activates the Order.
+- First-payment failure never returns the plan to DRAFT: before expiry it permits another attempt on the same SELECTED plan; after expiry the Order becomes EXPIRED and the plan remains historical SELECTED.
 - First success atomically produces Order APPROVED, one ACTIVE plan, siblings REJECTED, and installment #1 PAID.
 - Expiry leaves plans DRAFT but prevents activation.
 - Two plans cannot collect first installments concurrently for one Order.
