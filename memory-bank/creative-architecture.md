@@ -18,16 +18,17 @@
 
 ### PaymentPlan
 
-`DRAFT → ACTIVE | REJECTED`; `ACTIVE → COMPLETED`
+`DRAFT → SELECTED | REJECTED`; `SELECTED → ACTIVE`; `ACTIVE → COMPLETED`
 
 - All three proposed schedules start as DRAFT.
-- Successful first collection makes the selected plan ACTIVE and sibling plans REJECTED.
+- The activate command first persists the chosen plan as SELECTED. Only a SELECTED plan may create its first-payment session.
+- Successful asynchronous first-payment completion makes the selected plan ACTIVE and sibling plans REJECTED.
 - Order expiry leaves its plans DRAFT for historical display, but application rules make them non-actionable.
 - Post-v1, `DRAFT → CANCELLED` may represent anti-fraud/business rejection and `ACTIVE → CANCELLED` may represent a refund/reversal outcome. Neither transition is part of the v1 state machine.
 
 ### Installment
 
-- DRAFT activation: `SCHEDULED → PENDING → PAID | SCHEDULED`.
+- SELECTED first payment: `SCHEDULED → PENDING → PAID | SCHEDULED` (failure transition pending agreement).
 - Regular ACTIVE collection: `SCHEDULED | OVERDUE → PENDING → PAID | OVERDUE`.
 - Unknown external outcomes remain recoverable PENDING attempts and always reuse the same collection key.
 
@@ -60,7 +61,7 @@ dev.kretova.paymentplan
 - Domain packages contain no Spring or JPA annotations.
 - Application services orchestrate repositories, transactions, and the collector port.
 - Persistence packages contain JPA records/entities, Spring Data repositories, custom claim queries, and domain mappers.
-- `PaymentCollector` is an outbound port in the plan application/domain boundary. Local stub and HTTP implementations are infrastructure adapters.
+- `PaymentSessionGateway` is an outbound port in the plan application boundary. Local stub and HTTP implementations are integration adapters.
 
 ## Public REST API
 
@@ -70,40 +71,30 @@ dev.kretova.paymentplan
 | GET | `/orders/{orderId}` | Order state, computed expiry, and money; selected plan is derived from plan data when needed |
 | GET | `/orders/{orderId}/plans` | All offered plans, including DRAFT history below an expired Order |
 | GET | `/plans/{planId}` | Full schedule and installment statuses |
-| POST | `/plans/{planId}/activate` | Phase 5: immediately attempt installment #1; no request body in v1 |
+| POST | `/plans/{planId}/activate` | Phase 5: persist plan selection, create the neighbor-owned first-payment session, and return it immediately without waiting for completion |
 
-The activation response is synchronous when the neighbor gives a definite result:
-
-- `200 OK`: first installment PAID, Order APPROVED, chosen plan ACTIVE.
-- `422 Unprocessable Content` with `FIRST_PAYMENT_DECLINED`: Order remains NEW and plan DRAFT; retry is allowed before expiry.
-- `410 Gone` with `ORDER_EXPIRED`: the Order can no longer approve a plan.
-- The exact conflict response for simultaneous activation requests will be fixed together with the Phase 5 concurrency mechanism.
-- `409 Conflict` with `ORDER_ALREADY_APPROVED`: another plan is already active.
-- `202 Accepted` with `PAYMENT_RESULT_PENDING`: external result is unknown; recovery continues using the same idempotency key.
+The activate request does not wait for the payment result. It returns the neighbor-owned transaction/session projection (`transactionId`, initial status, and confirmation URL or equivalent client token). The frontend opens the neighbor's payment-method selection flow; this service does not own or reproduce the list of payment methods. A callback/event consumer, with reconciliation fallback, later applies the result. The merchant polls `GET /plans/{planId}` for the final plan/installment state.
 
 API errors use a stable body: `code`, `message`, `timestamp`, optional `details`.
 
 The REST layer is contract-first. `src/main/openapi/payment-plan-service.yaml` is the source of truth; OpenAPI Generator creates request/response models and server interfaces under ignored `build/generated/openapi`, and handwritten controllers implement those interfaces and map generated API types to the domain. Generated sources are build output and are never edited manually. Generation guarantees structural agreement with the contract; business semantics remain protected by domain rules and tests.
 
-## Neighbor contract
+## First-payment neighbor contract
 
 ```text
-PaymentCollector.collect(
-  collectionKey,
+PaymentSessionGateway.start(
   customerId,
   orderId,
   planId,
   installmentId,
   money
-) -> Collected | Declined | Unknown
+) -> transactionId, PENDING, redirectUrl
 ```
 
-- `collectionKey` is stable for the installment and unique in this service.
-- The neighbor must guarantee idempotency for that key.
-- `Collected` contains `externalPaymentId` and `paidAt`.
-- `Declined` is a definite no-charge result and is safe to offer for retry.
-- `Unknown` means timeout/connection loss; it must not be treated as a definite decline.
-- v1 includes an HTTP `RestClient` adapter and a configurable local stub. Tests replace the port with a deterministic fake.
+- The HTTP adapter calls `POST /payment-sessions`; `Idempotency-Key` is the stable installment UUID.
+- The neighbor must return the same session for a repeated key. This covers a lost HTTP response or a failure between the external call and local persistence.
+- Only `externalTransactionId` is persisted locally. `redirectUrl` is returned to the frontend but is not business state and is not stored.
+- v1 includes an HTTP `RestClient` adapter selected with `PAYMENT_SERVICE_MODE=http` and a deterministic local stub used by default.
 
 ## Persistence model
 
@@ -121,18 +112,18 @@ PaymentCollector.collect(
 
 ### `payment_plans`
 
-Phase 4: `id`, `order_id`, `status`, `schedule_type`
+`id`, `order_id`, `status`, `schedule_type`
 
 - Foreign key to orders.
 - Installment count and interval are derived from `schedule_type`; plan creation time is the parent Order time.
-- During Phase 4 only `DRAFT` is implemented. Extend statuses and add the partial unique ACTIVE index together with activation in Phase 5.
+- Implemented states are DRAFT, SELECTED, and ACTIVE. A partial unique index on `order_id` for SELECTED/ACTIVE rows is the database backstop.
 
 ### `installments`
 
-Phase 4: `id`, `plan_id`, `sequence_number`, `amount NUMERIC(19,2)`, `currency VARCHAR(3)`, `due_date DATE`, `status`
+`id`, `plan_id`, `sequence_number`, `amount NUMERIC(19,2)`, `currency VARCHAR(3)`, `due_date DATE`, `status`, nullable `external_transaction_id`
 
 - Unique `(plan_id, sequence)`.
-- During Phase 4 only `SCHEDULED` is implemented. Add collection key/result fields and collection-scan indexes together with the real Phase 5 flow.
+- Implemented states are SCHEDULED and PENDING. The first-payment transaction id is stored when the session has been created; later result fields and scan indexes wait for the result-handling step.
 - Plans are aggregate roots; installments are not exposed through an independent repository API.
 
 JPA records store amount and currency as ordinary columns and map them to/from domain `Money`. Do not annotate the domain `Money` value object as a JPA entity or expose JPA records through REST.
@@ -151,14 +142,23 @@ JPA records store amount and currency as ordinary columns and map them to/from d
 ## Transaction and concurrency boundaries
 
 - Never keep a DB transaction open during a network call.
-- Activation claim/finalization still requires a concurrency design that prevents charging two sibling plans. This decision is intentionally open until the payment flow is implemented.
-- Successful activation finalization must write PAID + APPROVED + ACTIVE + REJECTED atomically.
-- The partial unique ACTIVE index is the final database guard; constraint violations become a domain conflict.
+- Activation selection locks the parent Order, requires it to be NEW/unexpired, and changes one plan DRAFT → SELECTED before any payment session may be created. A second plan cannot be selected while one is SELECTED/ACTIVE.
+- A partial unique index on `payment_plans(order_id)` for SELECTED/ACTIVE rows is the implemented database backstop. DRAFT inserts do not enter this index, so its write/storage cost is bounded to at most one small entry per selected order.
+- Asynchronous successful-payment finalization must write PAID + APPROVED + ACTIVE + REJECTED atomically.
+- The partial unique SELECTED/ACTIVE index is the final database guard; constraint violations become a domain conflict.
 - A definite failure restores the DRAFT first installment to SCHEDULED.
 - An unknown result keeps the installment PENDING for recovery with the same key.
 - Later collection uses a conditional installment claim so overlapping job instances cannot both own a row.
 
 ## Scheduled work
+
+### First-payment result processing (next step)
+
+- Primary path: receive a signed webhook or authenticated event from the neighboring payment service. Locate the PENDING installment by `external_transaction_id`, lock/reload its Order and plan, and apply a result only if the stored state still expects it.
+- Success finalization is one short transaction: installment PENDING → PAID, Order NEW → APPROVED, selected plan SELECTED → ACTIVE, sibling drafts → REJECTED, and removal of the Order expiry task.
+- A definite failure is also finalized conditionally; its exact SELECTED-plan retry/cancellation semantics must be agreed before implementation.
+- Recovery path: recording a payment session also creates a durable `payment_reconciliation_tasks(installment_id, execute_at)` row. A periodic worker claims a bounded due batch with `FOR UPDATE SKIP LOCKED`, calls the neighbor's status endpoint outside database transactions, then applies results through the same finalization use case as the webhook. Still-PENDING results move `execute_at` forward for backoff; a terminal callback/result deletes the task.
+- Do not use in-memory timers or one thread per transaction. `@Scheduled` only wakes the worker; PostgreSQL owns the durable tasks, so restarts do not lose observations and the installment table does not need a broad status scan or a speculative `startedAt` field.
 
 - Due collection: daily at `02:00`, zone `Europe/Moscow`, for ACTIVE-plan SCHEDULED/OVERDUE rows with `dueDate <= today`.
 - Order expiry: every minute, claim due rows from `order_expiration_tasks` in bounded batches. Expire only a still-NEW Order; approval removes its task. The Phase 5 first-payment design must define how an in-flight PENDING result and the deadline race are resolved.

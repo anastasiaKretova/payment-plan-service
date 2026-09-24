@@ -21,4 +21,7 @@ class JpaOrderRepository(
 		springDataRepository.findById(id.value)
 			.map(OrderEntity::toDomain)
 			.orElse(null)
+
+	override fun findByIdForUpdate(id: OrderId): Order? =
+		springDataRepository.findByIdForUpdate(id.value)?.toDomain()
 }

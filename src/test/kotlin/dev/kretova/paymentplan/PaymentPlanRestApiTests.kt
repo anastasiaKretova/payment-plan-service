@@ -7,7 +7,9 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
@@ -15,6 +17,7 @@ import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
 import java.math.BigDecimal
+import kotlin.test.assertFailsWith
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -25,6 +28,9 @@ class PaymentPlanRestApiTests {
 
 	@Autowired
 	private lateinit var mockMvc: MockMvc
+
+	@Autowired
+	private lateinit var jdbcTemplate: JdbcTemplate
 
 	companion object {
 		@Container
@@ -93,6 +99,76 @@ class PaymentPlanRestApiTests {
 				jsonPath("$.installments.length()") { value(plan.scheduleType.installmentCount) }
 				jsonPath("$.installments[0].status") { value("SCHEDULED") }
 			}
+	}
+
+	@Test
+	fun `POST plan activate selects plan and starts first payment`() {
+		val created = createOrderService.execute(
+			CreateOrderCommand(
+				externalId = "shop-order-rest-activate",
+				customerId = "customer-rest-activate",
+				amount = BigDecimal("100.00"),
+				currency = "RUB",
+			),
+		)
+		val selectedPlan = created.plans.first()
+		val otherPlan = created.plans[1]
+		val expectedTransactionId = "payment-${selectedPlan.installments.first().id.value}"
+
+		mockMvc.post("/plans/${selectedPlan.id.value}/activate")
+			.andExpect {
+				status { isAccepted() }
+				jsonPath("$.planId") { value(selectedPlan.id.value.toString()) }
+				jsonPath("$.planStatus") { value("SELECTED") }
+				jsonPath("$.payment.transactionId") { value(expectedTransactionId) }
+				jsonPath("$.payment.status") { value("PENDING") }
+				jsonPath("$.payment.redirectUrl") {
+					value("https://payments.local/checkout/$expectedTransactionId")
+				}
+			}
+
+		mockMvc.get("/plans/${selectedPlan.id.value}")
+			.andExpect {
+				status { isOk() }
+				jsonPath("$.status") { value("SELECTED") }
+				jsonPath("$.installments[0].status") { value("PENDING") }
+				jsonPath("$.installments[1].status") { value("SCHEDULED") }
+			}
+
+		mockMvc.post("/plans/${selectedPlan.id.value}/activate")
+			.andExpect {
+				status { isAccepted() }
+				jsonPath("$.payment.transactionId") { value(expectedTransactionId) }
+			}
+
+		mockMvc.post("/plans/${otherPlan.id.value}/activate")
+			.andExpect {
+				status { isConflict() }
+				jsonPath("$.code") { value("PAYMENT_PLAN_ALREADY_SELECTED") }
+			}
+	}
+
+	@Test
+	fun `database rejects a second selected plan for the same order`() {
+		val created = createOrderService.execute(
+			CreateOrderCommand(
+				externalId = "shop-order-index-check",
+				customerId = "customer-index-check",
+				amount = BigDecimal("100.00"),
+				currency = "RUB",
+			),
+		)
+		val selectedPlan = created.plans.first()
+		val otherPlan = created.plans[1]
+		mockMvc.post("/plans/${selectedPlan.id.value}/activate")
+			.andExpect { status { isAccepted() } }
+
+		assertFailsWith<DataIntegrityViolationException> {
+			jdbcTemplate.update(
+				"UPDATE payment_plans SET status = 'SELECTED' WHERE id = ?",
+				otherPlan.id.value,
+			)
+		}
 	}
 
 	@Test

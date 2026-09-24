@@ -14,10 +14,12 @@ class PaymentPlanFactory(
 		val purchaseDate = order.createdAt.atZone(businessZone).toLocalDate()
 		val baseMinorUnits = order.money.minorUnits / scheduleType.installmentCount
 		val remainder = order.money.minorUnits % scheduleType.installmentCount
+		val regularMinorUnits = baseMinorUnits + if (remainder > 0) 1 else 0
+		val lastMinorUnits = order.money.minorUnits - regularMinorUnits * (scheduleType.installmentCount - 1)
 
 		val installments = (1..scheduleType.installmentCount).map { sequenceNumber ->
 			val isLast = sequenceNumber == scheduleType.installmentCount
-			val minorUnits = baseMinorUnits + if (isLast) remainder else 0
+			val minorUnits = if (isLast) lastMinorUnits else regularMinorUnits
 
 			Installment.scheduled(
 				id = InstallmentId.new(),

@@ -34,7 +34,7 @@
 - Schedule policies: fixed in code for v1 — `(4, 14 days)`, `(4, 28 days)`, `(6, 28 days)`; first due on the order creation date
 - Currency: ISO 4217 codes with exactly two fraction digits; amount scale greater than 2 is invalid
 - Main application class stays in root package `dev.kretova.paymentplan`; application-edge jobs/config live under `application/`
-- Activation uses no extra plan status: while Order is NEW, claim installment #1 as PENDING while the plan remains DRAFT; call the neighbor; on success atomically set installment PAID + Order APPROVED + chosen plan ACTIVE + sibling plans REJECTED. Failed attempts remain retryable until `order.expiresAt`; on timeout only Order becomes EXPIRED and historical plans remain DRAFT/non-actionable.
+- Activation uses an explicit SELECTED plan state: while Order is NEW/unexpired, lock the Order and persist DRAFT → SELECTED, call the neighbor outside the transaction, then persist installment #1 as PENDING with its external transaction id. A later callback/reconciliation step will apply the terminal result atomically.
 - JPA layer uses ordinary amount/currency columns and maps them to domain Money; domain types remain persistence-agnostic.
 - Collector: HTTP RestClient adapter plus configurable local stub; no internal job-trigger HTTP endpoint in v1.
 - Concurrency: conditional installment claims, two-minute stale-PENDING recovery, and no open DB transaction during network calls. Cross-plan first-payment concurrency is intentionally unresolved until Phase 5; do not add speculative Order columns.

@@ -27,6 +27,9 @@ class JpaPaymentPlanRepository(
 		return entity.toDomain(installments)
 	}
 
+	override fun findOrderIdByPlanId(id: PaymentPlanId): OrderId? =
+		planRepository.findOrderIdByPlanId(id.value)?.let(::OrderId)
+
 	override fun findAllByOrderId(orderId: OrderId): List<PaymentPlan> {
 		val entities = planRepository.findAllByOrderId(orderId.value)
 		val installmentsByPlanId = installmentRepository

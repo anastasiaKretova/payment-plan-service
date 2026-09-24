@@ -1,5 +1,6 @@
 package dev.kretova.paymentplan.plan.domain
 
+import dev.kretova.paymentplan.common.error.DomainConflictException
 import dev.kretova.paymentplan.common.error.DomainValidationException
 import dev.kretova.paymentplan.order.domain.OrderId
 
@@ -11,6 +12,31 @@ class PaymentPlan private constructor(
 	installments: List<Installment>,
 ) {
 	val installments: List<Installment> = installments.toList()
+
+	fun select(): PaymentPlan {
+		if (status != PaymentPlanStatus.DRAFT) {
+			throw DomainConflictException(
+				code = "PAYMENT_PLAN_NOT_DRAFT",
+				message = "Only a DRAFT payment plan can be selected",
+			)
+		}
+
+		return PaymentPlan(id, orderId, scheduleType, PaymentPlanStatus.SELECTED, installments)
+	}
+
+	fun startFirstPayment(transactionId: String): PaymentPlan {
+		if (status != PaymentPlanStatus.SELECTED) {
+			throw DomainConflictException(
+				code = "PAYMENT_PLAN_NOT_SELECTED",
+				message = "The payment plan must be selected before payment can start",
+			)
+		}
+
+		val updatedInstallments = installments.mapIndexed { index, installment ->
+			if (index == 0) installment.startPayment(transactionId) else installment
+		}
+		return PaymentPlan(id, orderId, scheduleType, status, updatedInstallments)
+	}
 
 	companion object {
 		fun draft(

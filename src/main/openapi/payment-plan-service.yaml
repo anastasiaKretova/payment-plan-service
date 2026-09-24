@@ -89,6 +89,37 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /plans/{planId}/activate:
+    parameters:
+      - $ref: '#/components/parameters/PaymentPlanId'
+    post:
+      tags: [Plans]
+      operationId: activatePaymentPlan
+      summary: Select a payment plan and start its first payment
+      responses:
+        '202':
+          description: The plan was selected and the payment session was started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentPlanActivationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The order or payment plan cannot be activated in its current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+        '502':
+          description: The neighboring payment service is unavailable or returned an invalid response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+
 components:
   parameters:
     OrderId:
@@ -221,6 +252,30 @@ components:
           items:
             $ref: '#/components/schemas/InstallmentResponse'
 
+    PaymentPlanActivationResponse:
+      type: object
+      required: [planId, planStatus, payment]
+      properties:
+        planId:
+          type: string
+          format: uuid
+        planStatus:
+          $ref: '#/components/schemas/PaymentPlanStatus'
+        payment:
+          $ref: '#/components/schemas/PaymentSessionResponse'
+
+    PaymentSessionResponse:
+      type: object
+      required: [transactionId, status, redirectUrl]
+      properties:
+        transactionId:
+          type: string
+        status:
+          $ref: '#/components/schemas/PaymentSessionStatus'
+        redirectUrl:
+          type: string
+          format: uri
+
     InstallmentResponse:
       type: object
       required: [id, sequenceNumber, money, dueDate, status]
@@ -258,11 +313,15 @@ components:
 
     PaymentPlanStatus:
       type: string
-      enum: [DRAFT]
+      enum: [DRAFT, SELECTED, ACTIVE]
 
     InstallmentStatus:
       type: string
-      enum: [SCHEDULED]
+      enum: [SCHEDULED, PENDING]
+
+    PaymentSessionStatus:
+      type: string
+      enum: [PENDING]
 
     ScheduleType:
       type: string

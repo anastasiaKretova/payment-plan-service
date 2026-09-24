@@ -3,15 +3,19 @@ package dev.kretova.paymentplan.plan.api
 import dev.kretova.paymentplan.common.api.toApiResponse
 import dev.kretova.paymentplan.generated.model.InstallmentResponse
 import dev.kretova.paymentplan.generated.model.InstallmentStatus
+import dev.kretova.paymentplan.generated.model.PaymentPlanActivationResponse
 import dev.kretova.paymentplan.generated.model.PaymentPlanResponse
 import dev.kretova.paymentplan.generated.model.PaymentPlanStatus
 import dev.kretova.paymentplan.generated.model.PaymentPlanSummaryResponse
+import dev.kretova.paymentplan.generated.model.PaymentSessionResponse
+import dev.kretova.paymentplan.generated.model.PaymentSessionStatus
 import dev.kretova.paymentplan.generated.model.ScheduleType
+import dev.kretova.paymentplan.plan.application.ActivatedPaymentPlan
 import dev.kretova.paymentplan.plan.domain.Installment
 import dev.kretova.paymentplan.plan.domain.PaymentPlan
+import dev.kretova.paymentplan.plan.domain.SchedulePolicy
 import dev.kretova.paymentplan.plan.domain.InstallmentStatus as DomainInstallmentStatus
 import dev.kretova.paymentplan.plan.domain.PaymentPlanStatus as DomainPaymentPlanStatus
-import dev.kretova.paymentplan.plan.domain.SchedulePolicy
 
 internal fun PaymentPlan.toApiSummaryResponse(): PaymentPlanSummaryResponse = PaymentPlanSummaryResponse(
 	id = id.value,
@@ -26,6 +30,16 @@ internal fun PaymentPlan.toApiResponse(): PaymentPlanResponse = PaymentPlanRespo
 	scheduleType = scheduleType.toApiResponse(),
 	status = status.toApiResponse(),
 	installments = installments.map { installment -> installment.toApiResponse() },
+)
+
+internal fun ActivatedPaymentPlan.toApiResponse(): PaymentPlanActivationResponse = PaymentPlanActivationResponse(
+	planId = planId.value,
+	planStatus = planStatus.toApiResponse(),
+	payment = PaymentSessionResponse(
+		transactionId = transactionId,
+		status = PaymentSessionStatus.PENDING,
+		redirectUrl = redirectUrl,
+	),
 )
 
 private fun Installment.toApiResponse(): InstallmentResponse = InstallmentResponse(
@@ -44,8 +58,11 @@ private fun SchedulePolicy.toApiResponse(): ScheduleType = when (this) {
 
 private fun DomainPaymentPlanStatus.toApiResponse(): PaymentPlanStatus = when (this) {
 	DomainPaymentPlanStatus.DRAFT -> PaymentPlanStatus.DRAFT
+	DomainPaymentPlanStatus.SELECTED -> PaymentPlanStatus.SELECTED
+	DomainPaymentPlanStatus.ACTIVE -> PaymentPlanStatus.ACTIVE
 }
 
 private fun DomainInstallmentStatus.toApiResponse(): InstallmentStatus = when (this) {
 	DomainInstallmentStatus.SCHEDULED -> InstallmentStatus.SCHEDULED
+	DomainInstallmentStatus.PENDING -> InstallmentStatus.PENDING
 }

@@ -26,12 +26,12 @@ For each policy:
 1. Order creation has already required at least 100 minor units; therefore all six-installment parts can be positive.
 2. Convert order creation instant to `LocalDate` in `Europe/Moscow`; this is installment #1 due date.
 3. For zero-based index `i`, calculate `dueDate = purchaseDate + i * intervalDays`.
-4. Calculate `base = totalMinor / count` and `remainder = totalMinor % count`.
-5. Give `base` to every installment except the last.
-6. Give `base + remainder` to the last installment.
+4. Calculate `regular = ceil(totalMinor / count)` in integer minor units.
+5. Give `regular` to every installment except the last.
+6. Give `totalMinor - regular * (count - 1)` to the last installment, so it is equal to or slightly smaller than the earlier payments.
 7. Assert every installment is positive and their sum equals Order Money exactly.
 
-Example: `100.00 / 6` becomes `16.66 × 5 + 16.70`.
+Example: `100.00 / 6` becomes `16.67 × 5 + 16.65`.
 
 ## 3. Create Order and offers
 
@@ -44,53 +44,43 @@ One transaction:
 5. Save Order and plans.
 6. Return Order plus plan summaries.
 
-## 4. Start activation and first collection
+## 4. Select plan and start first-payment session
 
-### Claim transaction
+### Selection transaction (implemented)
 
-1. Lock Order or use an equivalent conditional update.
-2. Require Order NEW.
-3. If `now >= createdAt + offerTtl` and there is no in-flight first-installment attempt, mark Order EXPIRED and return `ORDER_EXPIRED`.
-4. Require selected plan belongs to the Order and is DRAFT.
-5. Claim selected installment #1 as `PENDING`; set its stable `collectionKey` and `collectionStartedAt`.
-6. Commit.
+1. Resolve the parent Order id, lock the Order, and require Order NEW with `now < expiresAt`.
+2. Reload all plans after the lock.
+3. If this plan is already SELECTED, continue idempotently. Otherwise require it to be DRAFT and require no sibling SELECTED/ACTIVE plan.
+4. Persist DRAFT → SELECTED and commit. A partial unique index on `order_id` for SELECTED/ACTIVE rows is the database backstop.
 
-Before this flow is implemented, choose a minimal database mechanism that prevents two sibling plans from being claimed concurrently. No reservation fields are pre-created on Order in Phase 3.
+### External call (implemented)
 
-### External call
+Call `PaymentSessionGateway.start` outside the transaction. The HTTP adapter sends `POST /payment-sessions` with the first installment UUID as `Idempotency-Key`. A lost response or retry must return the same neighbor-owned transaction.
 
-Call `PaymentCollector` outside the transaction.
+### Session-recording transaction (implemented)
 
-### Collected finalization transaction
+1. Lock the parent Order and reload the selected plan.
+2. Require the plan still SELECTED.
+3. Persist the returned transaction id and change installment #1 SCHEDULED → PENDING.
+4. Return `202 Accepted` with plan SELECTED and the neighbor's `transactionId`, PENDING status, and `redirectUrl`.
 
-1. Lock Order, selected plan, sibling DRAFT plans, and installment #1.
-2. Verify the collection key still matches this attempt.
-3. Mark installment #1 PAID and store `externalPaymentId`, `paidAt`.
-4. Change selected plan DRAFT → ACTIVE.
-5. Change sibling plans DRAFT → REJECTED.
-6. Change Order NEW → APPROVED. Approval time and selected-plan id are not duplicated on Order.
-7. Commit all changes atomically.
+The redirect URL is not persisted. Retrying the endpoint requests the same idempotent session from the neighbor and returns its current redirect URL.
 
-An attempt claimed before `expiresAt` is allowed to approve after the deadline.
+### Result finalization (next separate step)
 
-### Definite decline transaction
-
-1. Verify the collection key.
-2. Return installment #1 PENDING → SCHEDULED and clear collection start time.
-3. If current time is already past derived `expiresAt`, mark Order EXPIRED; otherwise leave it NEW for another attempt.
-
-### Unknown result
-
-Leave Order NEW and installment #1 PENDING. Return `202 Accepted`. Recovery retries or reconciles with the same collection key; it never generates a new charge identity.
+- A signed callback/event is the primary result path. A durable PostgreSQL reconciliation task is the fallback when callbacks are missing.
+- Both paths call the same conditional finalizer so duplicate and out-of-order results are harmless.
+- Success must atomically mark installment #1 PAID, Order APPROVED, selected plan ACTIVE, siblings REJECTED, and delete expiry/reconciliation tasks.
+- Definite-failure and timeout semantics for the SELECTED plan must be agreed before implementation.
 
 ## 5. Order expiry
 
-Expiry has two guards:
+Expiry will have two guards:
 
 - Every activation command checks derived `createdAt + offerTtl` transactionally, so cleanup delay cannot allow a late attempt.
-- A minute scheduler updates expired NEW Orders that have no in-flight first-installment attempt to EXPIRED.
+- A minute scheduler consumes due durable expiry tasks and conditionally changes eligible NEW Orders to EXPIRED.
 
-DRAFT plans are not rewritten. Commands and API availability derive actionability from the parent Order: only NEW and unexpired Orders can start activation.
+Commands derive actionability from the parent Order: only NEW and unexpired Orders can start activation. The race between the deadline and an already SELECTED/PENDING first payment remains part of the next result-handling design.
 
 ## 6. Later scheduled collection
 
@@ -104,15 +94,16 @@ At 02:00 Europe/Moscow:
 6. Unknown: keep PENDING for the recovery scheduler.
 7. After every success, if all plan installments are PAID, change ACTIVE → COMPLETED.
 
-## 7. Stale PENDING recovery
+## 7. PENDING recovery
 
-Every minute, find PENDING rows whose `collectionStartedAt` is older than two minutes. Reissue/reconcile the external request with the same collection key.
+For the first payment, recording the session will create a durable reconciliation task with `executeAt`. A periodic worker claims only a bounded due batch, asks the neighbor for each stored transaction status outside a database transaction, and then uses the same result finalizer as the callback.
 
 - Success follows normal success finalization.
-- Definite decline follows DRAFT-first-payment or ACTIVE-later-payment failure rules.
-- Repeated unknown remains PENDING and is observable through logs/metrics; production-grade dead-letter handling is out of v1.
+- Definite decline follows the agreed SELECTED-first-payment or ACTIVE-later-payment failure rule.
+- Repeated PENDING moves the task's `executeAt` forward with bounded backoff.
+- A terminal result deletes the reconciliation task.
 
-For a DRAFT activation attempt, recovery is driven by the installment PENDING state.
+The task table supplies timing and restart safety without adding a redundant activation timestamp to Order or scanning the full installment table.
 
 ## 8. Complete
 
@@ -124,7 +115,7 @@ For a DRAFT activation attempt, recovery is driven by the installment PENDING st
 - All three policies start on the Moscow purchase date and use exact 14/28-day gaps.
 - Every schedule sum equals Order Money, including uneven division.
 - Invalid currency precision and Order amounts below `1.00` of the selected currency are rejected.
-- First decline keeps Order NEW/plan DRAFT and permits retry before expiry.
+- First-payment failure follows the still-to-be-agreed SELECTED-plan rule and never activates the Order.
 - First success atomically produces Order APPROVED, one ACTIVE plan, siblings REJECTED, and installment #1 PAID.
 - Expiry leaves plans DRAFT but prevents activation.
 - Two plans cannot collect first installments concurrently for one Order.

@@ -1,15 +1,15 @@
 # Active Context
 
 ## Current Focus
-**BUILD Phase 4B is complete**: `payment-plan-service.yaml` is the REST source of truth, Gradle generates models and Spring interfaces, and handwritten controllers only implement/map them. Next implementation phase: Phase 5 — activation, expiry queue, and collection.
+**BUILD Phase 5A is implemented and awaiting review**: plan selection and first-payment session creation are complete. Next separate step: asynchronous first-payment result handling; expiry and later collection remain subsequent steps.
 
 ## Status
-Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–4 are complete.
+Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–4 and Phase 5A activation are implemented.
 
 ## Latest Changes
 - Wrote implementation plan: 6 phases, tables, REST sketch, Testcontainers, no refunds in v1.
 - Locked three fixed-day schedule policies: 4×14 days, 4×28 days, 6×28 days; first installment is due on the purchase/order date.
-- Locked activation semantics: first collection happens immediately while Order is NEW and the plan remains DRAFT; only success produces Order APPROVED, chosen plan ACTIVE, and sibling plans REJECTED. Failure is retryable for 30 minutes; timeout changes only Order to EXPIRED. No plan-level waiting/expiry status.
+- Earlier synchronous activation semantics were superseded by Phase 5A: the chosen plan becomes SELECTED before the neighbor creates an asynchronous first-payment session. Success/failure finalization is a separate background step.
 - Locked two-decimal ISO currencies, Moscow business time, and daily collection at 02:00 Europe/Moscow.
 - Locked safe collection flow: conditional `PENDING` claim, stable idempotency key, call outside DB transaction, and stale-PENDING recovery.
 - Removed cancellation from v1: an ACTIVE plan can only complete in the current scope.
@@ -52,3 +52,11 @@ Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–4 are comp
 - Verified the initial contract-first version with 28 tests on 2026-09-23.
 - Added a separate typed `ExternalOrderId` to Order and persisted it as `orders.external_id`; it is exposed by the generated contract but intentionally has no global uniqueness constraint without merchant/shop identity.
 - Verified the refined routes, generated `OrdersApi`/`PlansApi`, external-id persistence, and schema with all 29 tests passing on 2026-09-23.
+- Revised schedule rounding: equal regular installments are rounded up to minor units and the final installment receives the smaller remainder (`100.00 / 6 = 16.67 × 5 + 16.65`).
+- Re-verified the full 29-test suite after the rounding change on 2026-09-23; the change remains uncommitted pending user approval.
+- Phase 5 activation direction updated: the endpoint only persists `SELECTED`, starts a neighbor-owned payment session, and returns it. Final payment outcomes are applied asynchronously; merchants poll the plan resource. Payment-method selection remains entirely the neighbor's responsibility.
+- Implemented generated `POST /plans/{planId}/activate`: lock the parent Order, enforce NEW/unexpired state, persist `DRAFT → SELECTED`, call the neighbor outside the transaction, record the first installment as `PENDING` with `externalTransactionId`, and return `transactionId`, `PENDING`, and `redirectUrl`.
+- Added a partial unique PostgreSQL index for at most one SELECTED/ACTIVE plan per Order. A same-plan retry is idempotent through the first installment id; selecting a sibling conflicts.
+- Added a default local stub plus an HTTP `RestClient` adapter selected with `PAYMENT_SERVICE_MODE=http`; the assumed neighbor endpoint is `POST /payment-sessions` with `Idempotency-Key` equal to the installment UUID.
+- Locked background-result direction without implementing it in this step: signed webhook/event is primary, while bounded periodic reconciliation of persisted PENDING transaction ids is the recovery path.
+- Verified all 34 tests on 2026-09-23, including generated activation REST, real HTTP-adapter request shape, PostgreSQL persistence, and the partial unique index. Changes remain uncommitted pending user approval.

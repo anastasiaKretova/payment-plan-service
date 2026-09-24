@@ -34,9 +34,13 @@
 - Initial Phase 4B suite passed 28 tests, including five MockMvc contract/behavior tests and a generated-schema validation check
 - Phase 4B refinement in progress: create route moved to `/orders/create`, plan resource shortened to `/plans`, and shop-supplied `externalId` added throughout API/domain/persistence
 - Refined Phase 4B suite: all 29 tests pass, including ExternalOrderId domain validation and PostgreSQL round-trip
+- Schedule refinement: regular installments are rounded up and the exact remainder is placed last, making the final installment equal to or smaller than the earlier ones
+- Full 29-test suite remains green after the schedule-rounding refinement; this refinement is not committed yet
+- Phase 5A activation implemented: SELECTED state, parent-Order lock, partial unique SELECTED/ACTIVE index, generated activate endpoint, first-payment PENDING transaction persistence, local stub, and HTTP neighbor adapter
+- Full 34-test suite is green, including the outbound HTTP contract and direct PostgreSQL uniqueness check; Phase 5A remains uncommitted pending review
 
 ## In progress
-- No implementation work is active; Phase 5 is next
+- Phase 5A is ready for review. Next separate step is asynchronous first-payment callback/reconciliation; expiry queue and later scheduled collection follow after that.
 
 ## Not started
 - BUILD Phases 5–6 (activation/expiration/collection and hardening)

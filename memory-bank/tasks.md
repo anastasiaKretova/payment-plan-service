@@ -1,7 +1,7 @@
 # Memory Bank: Tasks
 
 ## Current Task
-**v1 payment-plan-service** — Kotlin/Spring BNPL: order, draft plans, one ACTIVE schedule, daily collection via a neighboring payment service.
+**v1 payment-plan-service** — Kotlin/Spring BNPL: order, alternative plans, one selected/active schedule, and collection via a neighboring payment service.
 
 ## Complexity
 **Level 3 — Intermediate Feature**
@@ -29,7 +29,8 @@ Workflow: **VAN → PLAN → CREATIVE → BUILD → REFLECT**
 - [x] Create a **NEW Order** (`externalId` supplied by the shop, `customerId`, `Money`, `createdAt`; `expiresAt` is computed as `createdAt + 30 minutes`). Order lifecycle: `NEW → APPROVED | EXPIRED`.
 - [x] On order create, generate **three DRAFT PaymentPlans** (full installment schedules); keep all offers (do not delete).
 - [ ] A NEW Order expires 30 minutes after creation. Before expiry, the user can select any DRAFT and retry its first payment. On timeout Order becomes `EXPIRED`; its plans remain historical `DRAFT` records but cannot be activated.
-- [ ] Selecting a draft immediately claims and attempts its first installment while Order is NEW and the plan remains DRAFT. Success atomically marks the installment `PAID`, Order `APPROVED`, selected plan `ACTIVE`, and sibling drafts `REJECTED`. Failure leaves Order NEW and plans DRAFT and returns the first installment to a retryable state. At most one ACTIVE plan per order.
+- [x] `POST /plans/{planId}/activate` atomically changes the chosen plan `DRAFT → SELECTED`, then creates the first-payment session with the neighboring payment service and returns that transaction/session to the frontend without waiting for payment completion. At most one SELECTED/ACTIVE plan per order.
+- [ ] A signed external callback/event applies the first-payment result; bounded reconciliation of persisted PENDING transactions is the fallback. Success atomically marks the installment `PAID`, Order `APPROVED`, selected plan `ACTIVE`, and sibling drafts `REJECTED`.
 - [ ] Plan completes when all its installments are `PAID`: `ACTIVE → COMPLETED`.
 - [ ] **Daily job at 02:00 Europe/Moscow** scans ACTIVE plans for due `SCHEDULED`/`OVERDUE` installments and stale `PENDING` attempts. Claim via conditional update to `PENDING`, call the neighbor outside the DB transaction with a stable per-installment `collectionKey`, then finalize. Success → `PAID` + `paidAt` + `externalPaymentId`; failure → `OVERDUE`; retries reuse the same key. Never collect `PAID`.
 - [x] Generate exactly three immutable DRAFT schedules: 4 × every 14 days, 4 × every 28 days, 6 × every 28 days. The first installment is due on the Moscow order creation date; later dates add the fixed interval. Intervals are fixed days, not calendar months.
@@ -40,14 +41,14 @@ Workflow: **VAN → PLAN → CREATIVE → BUILD → REFLECT**
 - Plan cancellation transitions: `DRAFT → CANCELLED` may be used by a future anti-fraud/business rejection flow; `ACTIVE → CANCELLED` is introduced only with a future refund/reversal flow
 - Customer entity, local Payment aggregate, external broker / queue of upcoming installment payments
 - Real acquiring (neighbor is a port + HTTP client; stub adapter for local/dev)
-- Separate plan-level `AWAITING_PAYMENT` / `APPROVING` status (`DRAFT` + first installment `PENDING` is sufficient)
+- Additional plan-level waiting statuses beyond the explicit `SELECTED` state
 
 ### Technical constraints
 - Package-by-feature: `order/`, `plan/`, `common/`, `application/`
 - PostgreSQL + Flyway + Spring Data JPA; Testcontainers in tests
 - Domain without Spring; JPA in `persistence`
 - `Money` in `common/` (positive amount + ISO 4217 currency with exactly two fraction digits; reject input with more than two decimal places)
-- Partial unique index: one ACTIVE plan per `order_id`
+- Partial unique index: one SELECTED/ACTIVE plan per `order_id`
 - Kotlin 2.3.21, Spring Boot 4.1.1, Java 21, existing webmvc/validation/actuator
 
 ## Component Analysis
@@ -61,8 +62,8 @@ Workflow: **VAN → PLAN → CREATIVE → BUILD → REFLECT**
 | `order/persistence` | `orders` table, JPA adapter | Flyway, Order |
 | `order/api` | Generated REST contract + handwritten create/get adapter | Order + plan offer use-case |
 | `plan/domain` | PaymentPlan, Installment, statuses, schedule factory, activate/collect/complete | Order id, Money, collector port |
-| `plan/persistence` | `payment_plans`, `installments`, unique ACTIVE | Plan aggregate |
-| `plan/infrastructure` | HTTP `PaymentCollector` + stub | Collector port |
+| `plan/persistence` | `payment_plans`, `installments`, unique SELECTED/ACTIVE | Plan aggregate |
+| `plan/integration` | HTTP `PaymentSessionGateway` + local stub | Payment-session port |
 | Root package / `application/` | Keep `PaymentPlanServiceApplication` in the root package; scheduling/configuration lives in `application/` | Collect use-case |
 
 ## Technology validation
@@ -70,7 +71,7 @@ Workflow: **VAN → PLAN → CREATIVE → BUILD → REFLECT**
 ### Stack (locked)
 - Runtime: already in repo (Boot 4.1.1, Kotlin, Java 21, Gradle 9.7.1 wrapper)
 - Add: `spring-boot-starter-data-jpa`, Kotlin JPA plugin, Flyway + Postgres, `postgresql`, Testcontainers
-- HTTP client for neighbor: Spring `RestClient` (or WebClient) behind `PaymentCollector`
+- HTTP client for neighbor: Spring `RestClient` behind `PaymentSessionGateway`
 - Scheduling: `spring-boot-starter` scheduling (`@EnableScheduling`) or Boot 4 equivalent
 
 ### Proof of concept
@@ -107,9 +108,9 @@ dev.kretova.paymentplan
 
 **orders:** `id`, `external_id`, `customer_id`, `amount`, `currency`, `status`, `created_at`. `id` is the service UUID; `external_id` is the shop's order identifier and is not globally unique without a shop/merchant identity. Expiry is derived; approval time, selected/activation plan ids, and speculative optimistic-lock version are not stored.
 
-**payment_plans (implemented Phase 4):** `id`, `order_id`, `status`, `schedule_type`. Count and interval are derived from the schedule type; creation time is derived from Order. ACTIVE uniqueness is added only with activation in Phase 5.
+**payment_plans:** `id`, `order_id`, `status`, `schedule_type`. Count and interval are derived from the schedule type; creation time is derived from Order. A partial unique index permits at most one SELECTED/ACTIVE row per Order.
 
-**installments (implemented Phase 4):** `id`, `plan_id`, `sequence_number`, `amount`, `currency`, `due_date`, `status`. Collection/result fields are added only with the Phase 5 flow. FK to plan; loaded with plan aggregate.
+**installments:** `id`, `plan_id`, `sequence_number`, `amount`, `currency`, `due_date`, `status`, nullable `external_transaction_id`. The id appears when an installment becomes PENDING. FK to plan; loaded with plan aggregate.
 
 ## REST v1 (locked in CREATIVE draft)
 
@@ -119,7 +120,7 @@ The committed OpenAPI document is the source of truth. Gradle generates DTOs and
 - `GET /orders/{orderId}` — order money, status, creation time, and computed expiry
 - `GET /orders/{orderId}/plans` — history of offers
 - `GET /plans/{planId}` — plan + installments
-- `POST /plans/{planId}/activate` — **Phase 5**: select draft and immediately attempt installment #1; the plan becomes ACTIVE only on successful collection
+- `POST /plans/{planId}/activate` — select the draft, create the neighbor-owned first-payment session, return `202` with its transaction and redirect URL; the plan becomes ACTIVE only after an asynchronous success result
 
 Daily collect is **not** a public “pay now” API. There is no internal job-trigger HTTP endpoint in v1; tests call the use-case directly.
 
@@ -162,7 +163,8 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 - [x] Keep activation endpoint deferred to Phase 5 because DRAFT cannot become ACTIVE without successful first collection
 
 ### Phase 5 — Activation + expiration + collect + complete
-- [ ] `PaymentCollector` port; stub; optional HTTP adapter
+- [x] `PaymentSessionGateway` port, local stub, HTTP adapter, generated activation endpoint, parent-Order lock, PENDING transaction persistence, and partial unique SELECTED/ACTIVE index
+- [ ] Signed first-payment callback/event consumer plus bounded reconciliation fallback
 - [ ] PostgreSQL-backed `order_expiration_tasks`: transactional enqueue/delete, due-time index, bounded `SKIP LOCKED` worker, and approval/expiry race tests
 - [ ] Daily scan job + PENDING/PAID/OVERDUE
 - [ ] Mark plan COMPLETED when all installments are PAID
@@ -183,9 +185,9 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 |---|---|
 | Double collect / lost response | Conditional claim to `PENDING`; stable per-installment `collectionKey`; stale-PENDING recovery; neighbor idempotency |
 | Money vs JPA | Store `NUMERIC` + `VARCHAR(3)`; mapper at persistence boundary |
-| One ACTIVE | Partial unique index in Flyway + domain check |
+| One SELECTED/ACTIVE | Parent-Order pessimistic lock plus partial unique index in Flyway |
 | Neighbor absent locally | Stub collector (success/fail by config) |
-| Rounding last installment | Split integer minor units; remainder on last row; test sum = order amount |
+| Rounding last installment | Round regular payments up in integer minor units; make the last payment equal or smaller; test sum = order amount |
 | Boot 4 / Flyway artifact names | Verified in Phase 1: use `spring-boot-starter-flyway` plus `flyway-database-postgresql` |
 
 ## Documentation plan
@@ -207,7 +209,7 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 
 ## Current status
 - Phase: BUILD
-- Status: Phases 1–4 are complete. Next: Phase 5 activation, expiration, collection, and completion.
+- Status: Phases 1–4 and Phase 5A activation are implemented. Next: first-payment callback/reconciliation as a separate step.
 - Blockers: none. The generated Gradle skeleton is healthy.
 
 ## Git workflow

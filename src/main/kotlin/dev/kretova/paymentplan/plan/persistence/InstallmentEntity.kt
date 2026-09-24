@@ -39,6 +39,9 @@ class InstallmentEntity(
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false)
 	var status: InstallmentStatus,
+
+	@Column(name = "external_transaction_id")
+	var externalTransactionId: String?,
 ) {
 	fun toDomain(): Installment = Installment.restore(
 		id = InstallmentId(id),
@@ -46,6 +49,7 @@ class InstallmentEntity(
 		money = Money.of(amount, currency),
 		dueDate = dueDate,
 		status = status,
+		externalTransactionId = externalTransactionId,
 	)
 
 	companion object {
@@ -57,6 +61,7 @@ class InstallmentEntity(
 			currency = installment.money.currencyCode,
 			dueDate = installment.dueDate,
 			status = installment.status,
+			externalTransactionId = installment.externalTransactionId,
 		)
 	}
 }
