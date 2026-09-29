@@ -1,5 +1,6 @@
 package dev.kretova.paymentplan.order.persistence
 
+import dev.kretova.paymentplan.common.error.DomainNotFoundException
 import dev.kretova.paymentplan.order.domain.Order
 import dev.kretova.paymentplan.order.domain.OrderId
 import dev.kretova.paymentplan.order.domain.OrderRepository
@@ -22,6 +23,19 @@ class JpaOrderRepository(
 			.map(OrderEntity::toDomain)
 			.orElse(null)
 
-	override fun findByIdForUpdate(id: OrderId): Order? =
-		springDataRepository.findByIdForUpdate(id.value)?.toDomain()
+	override fun getById(id: OrderId): Order =
+		findById(id) ?: throw DomainNotFoundException(
+			code = "ORDER_NOT_FOUND",
+			message = "Order ${id.value} was not found",
+		)
+
+	override fun requireById(id: OrderId): Order =
+		findById(id) ?: throw missingOrder(id)
+
+	override fun requireByIdForUpdate(id: OrderId): Order =
+		springDataRepository.findByIdForUpdate(id.value)?.toDomain() ?: throw missingOrder(id)
+
+	private fun missingOrder(id: OrderId) = NoSuchElementException(
+		"Order ${id.value} referenced by an internal operation does not exist",
+	)
 }

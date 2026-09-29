@@ -1,10 +1,13 @@
 package dev.kretova.paymentplan
 
+import dev.kretova.paymentplan.common.error.DomainNotFoundException
 import dev.kretova.paymentplan.order.application.CreateOrderCommand
 import dev.kretova.paymentplan.order.application.CreateOrderService
 import dev.kretova.paymentplan.order.application.ExpireOrdersService
 import dev.kretova.paymentplan.order.application.GetOrderService
 import dev.kretova.paymentplan.order.domain.OrderStatus
+import dev.kretova.paymentplan.order.domain.OrderId
+import dev.kretova.paymentplan.order.domain.OrderRepository
 import dev.kretova.paymentplan.plan.application.ActivatePaymentPlanService
 import dev.kretova.paymentplan.plan.application.GetPaymentPlanService
 import dev.kretova.paymentplan.plan.application.ListOrderPlansService
@@ -13,6 +16,11 @@ import dev.kretova.paymentplan.plan.application.RecordPaymentSessionResultServic
 import dev.kretova.paymentplan.plan.application.ReconcilePaymentSessionsService
 import dev.kretova.paymentplan.plan.application.SelectPaymentPlanService
 import dev.kretova.paymentplan.plan.domain.PaymentSessionStatus
+import dev.kretova.paymentplan.plan.domain.PaymentSessionId
+import dev.kretova.paymentplan.plan.domain.PaymentSessionRepository
+import dev.kretova.paymentplan.plan.domain.InstallmentId
+import dev.kretova.paymentplan.plan.domain.PaymentPlanRepository
+import dev.kretova.paymentplan.plan.domain.PaymentPlanId
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -24,6 +32,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer
 import java.math.BigDecimal
 import java.time.Instant
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 
 @SpringBootTest
 @Testcontainers
@@ -58,6 +68,15 @@ class PaymentPlanServiceApplicationTests {
 	@Autowired
 	private lateinit var reconcilePaymentSessionsService: ReconcilePaymentSessionsService
 
+	@Autowired
+	private lateinit var orderRepository: OrderRepository
+
+	@Autowired
+	private lateinit var paymentPlanRepository: PaymentPlanRepository
+
+	@Autowired
+	private lateinit var paymentSessionRepository: PaymentSessionRepository
+
 	companion object {
 		@Container
 		@ServiceConnection
@@ -73,6 +92,18 @@ class PaymentPlanServiceApplicationTests {
 		)
 
 		assertEquals("1", latestMigration)
+	}
+
+	@Test
+	fun `nullable lookups stay distinct from required internal lookups`() {
+		val missingOrderId = OrderId.new()
+		assertNull(orderRepository.findById(missingOrderId))
+		assertFailsWith<DomainNotFoundException> { orderRepository.getById(missingOrderId) }
+		assertFailsWith<NoSuchElementException> { orderRepository.requireById(missingOrderId) }
+		assertFailsWith<DomainNotFoundException> { paymentPlanRepository.getOrderIdByPlanId(PaymentPlanId.new()) }
+		assertFailsWith<NoSuchElementException> { paymentPlanRepository.requireByInstallmentId(InstallmentId.new()) }
+		assertFailsWith<DomainNotFoundException> { paymentSessionRepository.getByExternalTransactionId("missing") }
+		assertFailsWith<NoSuchElementException> { paymentSessionRepository.requireById(PaymentSessionId.new()) }
 	}
 
 	@Test

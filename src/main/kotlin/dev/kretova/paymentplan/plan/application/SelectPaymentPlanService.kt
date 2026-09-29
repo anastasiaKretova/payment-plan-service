@@ -1,7 +1,6 @@
 package dev.kretova.paymentplan.plan.application
 
 import dev.kretova.paymentplan.common.error.DomainConflictException
-import dev.kretova.paymentplan.common.error.DomainNotFoundException
 import dev.kretova.paymentplan.common.time.Clock
 import dev.kretova.paymentplan.order.domain.Order
 import dev.kretova.paymentplan.order.domain.OrderRepository
@@ -30,15 +29,10 @@ class SelectPaymentPlanService(
 ) {
 	@Transactional
 	fun execute(planId: PaymentPlanId): SelectedPaymentPlan {
-		val orderId = paymentPlanRepository.findOrderIdByPlanId(planId)
-			?: throw planNotFound(planId)
-		val order = checkNotNull(orderRepository.findByIdForUpdate(orderId)) {
-			"Order ${orderId.value} referenced by payment plan ${planId.value} does not exist"
-		}
+		val orderId = paymentPlanRepository.getOrderIdByPlanId(planId)
+		val order = orderRepository.requireByIdForUpdate(orderId)
 
-		val plans = paymentPlanRepository.findAllByOrderId(order.id)
-		val target = plans.firstOrNull { plan -> plan.id == planId }
-			?: throw planNotFound(planId)
+		val (plans, target) = paymentPlanRepository.getAllByOrderIdWithTarget(order.id, planId)
 		val firstInstallment = target.installments.first()
 		val inProgressSession = if (target.status == PaymentPlanStatus.SELECTED) {
 			paymentSessionRepository.findInProgressByInstallmentId(firstInstallment.id)
@@ -76,8 +70,4 @@ class SelectPaymentPlanService(
 		return SelectedPaymentPlan(order, selected, session)
 	}
 
-	private fun planNotFound(planId: PaymentPlanId) = DomainNotFoundException(
-		code = "PAYMENT_PLAN_NOT_FOUND",
-		message = "Payment plan ${planId.value} was not found",
-	)
 }

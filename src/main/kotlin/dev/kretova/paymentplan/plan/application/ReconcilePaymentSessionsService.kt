@@ -60,18 +60,9 @@ class ReconcilePaymentSessionsService(
 	}
 
 	private fun restartSession(session: PaymentSession) {
-		val planId = checkNotNull(paymentPlanRepository.findPlanIdByInstallmentId(session.installmentId)) {
-			"Payment plan for installment ${session.installmentId.value} does not exist"
-		}
-		val plan = checkNotNull(paymentPlanRepository.findById(planId)) {
-			"Payment plan ${planId.value} does not exist"
-		}
-		val order = checkNotNull(orderRepository.findById(plan.orderId)) {
-			"Order ${plan.orderId.value} referenced by payment plan ${plan.id.value} does not exist"
-		}
-		val installment = checkNotNull(
-			plan.installments.firstOrNull { installment -> installment.id == session.installmentId },
-		) { "Installment ${session.installmentId.value} does not belong to payment plan ${plan.id.value}" }
+		val plan = paymentPlanRepository.requireByInstallmentId(session.installmentId)
+		val order = orderRepository.requireById(plan.orderId)
+		val installment = plan.getInstallment(session.installmentId)
 		val started = paymentSessionGateway.start(
 			StartPaymentSessionCommand(
 				sessionId = session.id,
@@ -86,9 +77,7 @@ class ReconcilePaymentSessionsService(
 	}
 
 	private fun reconcilePendingSession(session: PaymentSession) {
-		val transactionId = checkNotNull(session.externalTransactionId) {
-			"PENDING payment session ${session.id.value} has no external transaction id"
-		}
+		val transactionId = session.transactionId
 		val result = paymentSessionGateway.getResult(transactionId) ?: return
 		applyPaymentSessionResultService.execute(transactionId, result)
 	}

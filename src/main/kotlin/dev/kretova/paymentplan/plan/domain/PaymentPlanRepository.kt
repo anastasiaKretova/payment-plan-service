@@ -9,9 +9,20 @@ interface PaymentPlanRepository {
 
 	fun findById(id: PaymentPlanId): PaymentPlan?
 
-	fun findOrderIdByPlanId(id: PaymentPlanId): OrderId? = findById(id)?.orderId
+	fun getById(id: PaymentPlanId): PaymentPlan
 
-	fun findPlanIdByInstallmentId(id: InstallmentId): PaymentPlanId?
+	fun requireById(id: PaymentPlanId): PaymentPlan
+
+	fun getOrderIdByPlanId(id: PaymentPlanId): OrderId
+
+	fun requireByInstallmentId(id: InstallmentId): PaymentPlan
 
 	fun findAllByOrderId(orderId: OrderId): List<PaymentPlan>
+
+	fun getAllByOrderIdWithTarget(orderId: OrderId, targetId: PaymentPlanId): OrderPlansWithTarget
 }
+
+data class OrderPlansWithTarget(
+	val plans: List<PaymentPlan>,
+	val target: PaymentPlan,
+)

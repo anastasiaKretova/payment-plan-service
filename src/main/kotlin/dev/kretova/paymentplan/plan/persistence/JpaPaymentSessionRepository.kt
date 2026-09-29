@@ -1,5 +1,6 @@
 package dev.kretova.paymentplan.plan.persistence
 
+import dev.kretova.paymentplan.common.error.DomainNotFoundException
 import dev.kretova.paymentplan.plan.domain.InstallmentId
 import dev.kretova.paymentplan.order.domain.OrderId
 import dev.kretova.paymentplan.plan.domain.PaymentSession
@@ -26,8 +27,22 @@ class JpaPaymentSessionRepository(
 			.map(PaymentSessionEntity::toDomain)
 			.orElse(null)
 
+	override fun requireById(id: PaymentSessionId): PaymentSession =
+		findById(id) ?: throw NoSuchElementException("Payment session ${id.value} referenced by an internal operation does not exist")
+
 	override fun findByExternalTransactionId(transactionId: String): PaymentSession? =
 		springDataRepository.findByExternalTransactionId(transactionId)?.toDomain()
+
+	override fun getByExternalTransactionId(transactionId: String): PaymentSession =
+		findByExternalTransactionId(transactionId)
+			?: throw DomainNotFoundException(
+				code = "PAYMENT_SESSION_NOT_FOUND",
+				message = "Payment session for transaction $transactionId was not found",
+			)
+
+	override fun requireByExternalTransactionId(transactionId: String): PaymentSession =
+		findByExternalTransactionId(transactionId)
+			?: throw NoSuchElementException("Payment session for transaction $transactionId disappeared during processing")
 
 	override fun findInProgressByInstallmentId(installmentId: InstallmentId): PaymentSession? =
 		springDataRepository.findFirstByInstallmentIdAndStatusIn(installmentId.value, IN_PROGRESS_STATUSES)

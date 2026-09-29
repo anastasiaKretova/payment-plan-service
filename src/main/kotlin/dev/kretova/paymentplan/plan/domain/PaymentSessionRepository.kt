@@ -8,7 +8,13 @@ interface PaymentSessionRepository {
 
 	fun findById(id: PaymentSessionId): PaymentSession?
 
+	fun requireById(id: PaymentSessionId): PaymentSession
+
 	fun findByExternalTransactionId(transactionId: String): PaymentSession?
+
+	fun getByExternalTransactionId(transactionId: String): PaymentSession
+
+	fun requireByExternalTransactionId(transactionId: String): PaymentSession
 
 	fun findInProgressByInstallmentId(installmentId: InstallmentId): PaymentSession?
 

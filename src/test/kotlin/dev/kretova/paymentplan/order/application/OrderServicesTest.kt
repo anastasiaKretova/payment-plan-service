@@ -11,6 +11,7 @@ import dev.kretova.paymentplan.plan.domain.PaymentPlan
 import dev.kretova.paymentplan.plan.domain.PaymentPlanFactory
 import dev.kretova.paymentplan.plan.domain.PaymentPlanId
 import dev.kretova.paymentplan.plan.domain.PaymentPlanRepository
+import dev.kretova.paymentplan.plan.domain.OrderPlansWithTarget
 import dev.kretova.paymentplan.plan.domain.InstallmentId
 import java.math.BigDecimal
 import java.time.Instant
@@ -118,11 +119,25 @@ private class InMemoryPaymentPlanRepository : PaymentPlanRepository {
 
 	override fun findById(id: PaymentPlanId): PaymentPlan? = plans[id]
 
-	override fun findPlanIdByInstallmentId(id: InstallmentId): PaymentPlanId? =
-		plans.values.firstOrNull { plan -> plan.installments.any { installment -> installment.id == id } }?.id
+	override fun getById(id: PaymentPlanId): PaymentPlan =
+		findById(id) ?: throw DomainNotFoundException("PAYMENT_PLAN_NOT_FOUND", "Payment plan ${id.value} was not found")
+
+	override fun requireById(id: PaymentPlanId): PaymentPlan = requireNotNull(findById(id))
+
+	override fun getOrderIdByPlanId(id: PaymentPlanId): OrderId = getById(id).orderId
+
+	override fun requireByInstallmentId(id: InstallmentId): PaymentPlan =
+		requireNotNull(plans.values.firstOrNull { plan -> plan.installments.any { installment -> installment.id == id } })
 
 	override fun findAllByOrderId(orderId: OrderId): List<PaymentPlan> =
 		plans.values.filter { plan -> plan.orderId == orderId }
+
+	override fun getAllByOrderIdWithTarget(orderId: OrderId, targetId: PaymentPlanId): OrderPlansWithTarget {
+		val orderPlans = findAllByOrderId(orderId)
+		val target = orderPlans.firstOrNull { plan -> plan.id == targetId }
+			?: throw DomainNotFoundException("PAYMENT_PLAN_NOT_FOUND", "Payment plan ${targetId.value} was not found")
+		return OrderPlansWithTarget(orderPlans, target)
+	}
 }
 
 private class InMemoryOrderRepository : OrderRepository {
@@ -138,4 +153,11 @@ private class InMemoryOrderRepository : OrderRepository {
 	}
 
 	override fun findById(id: OrderId): Order? = orders[id]
+
+	override fun getById(id: OrderId): Order =
+		findById(id) ?: throw DomainNotFoundException("ORDER_NOT_FOUND", "Order ${id.value} was not found")
+
+	override fun requireById(id: OrderId): Order = requireNotNull(findById(id))
+
+	override fun requireByIdForUpdate(id: OrderId): Order = requireById(id)
 }

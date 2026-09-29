@@ -22,9 +22,7 @@ class ExpireOrdersService(
 		val orderIds = orderExpirationTaskRepository.findDueOrderIdsForUpdate(now, batchSize)
 
 		orderIds.forEach { orderId ->
-			val order = checkNotNull(orderRepository.findByIdForUpdate(orderId)) {
-				"Order ${orderId.value} referenced by expiration task does not exist"
-			}
+			val order = orderRepository.requireByIdForUpdate(orderId)
 			if (order.status == OrderStatus.NEW && !paymentSessionRepository.existsInProgressByOrderId(orderId)) {
 				orderRepository.save(order.expire(now))
 			}

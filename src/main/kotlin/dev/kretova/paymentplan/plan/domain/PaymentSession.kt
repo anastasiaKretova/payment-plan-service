@@ -11,6 +11,11 @@ class PaymentSession private constructor(
 	val status: PaymentSessionStatus,
 	val createdAt: Instant,
 ) {
+	val transactionId: String
+		get() = checkNotNull(externalTransactionId) {
+			"Payment session ${id.value} has no external transaction id"
+		}
+
 	init {
 		if ((status == PaymentSessionStatus.CREATED) != (externalTransactionId == null)) {
 			throw DomainValidationException(

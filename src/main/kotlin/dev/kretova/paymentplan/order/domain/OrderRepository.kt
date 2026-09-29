@@ -5,5 +5,9 @@ interface OrderRepository {
 
 	fun findById(id: OrderId): Order?
 
-	fun findByIdForUpdate(id: OrderId): Order? = findById(id)
+	fun getById(id: OrderId): Order
+
+	fun requireById(id: OrderId): Order
+
+	fun requireByIdForUpdate(id: OrderId): Order
 }

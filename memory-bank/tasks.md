@@ -215,7 +215,7 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 
 ## Current status
 - Phase: BUILD
-- Status: Phases 1–4 and Phases 5A–5D are complete. Next: later scheduled collection as a separate step.
+- Status: Phases 1–4 and Phases 5A–5D and the separate repository-lookup cleanup are complete. Next: later scheduled collection as a separate step.
 - Blockers: none. The generated Gradle skeleton is healthy.
 
 ## Git workflow

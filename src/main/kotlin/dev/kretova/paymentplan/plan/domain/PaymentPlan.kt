@@ -13,6 +13,11 @@ class PaymentPlan private constructor(
 ) {
 	val installments: List<Installment> = installments.toList()
 
+	fun getInstallment(id: InstallmentId): Installment =
+		checkNotNull(installments.firstOrNull { installment -> installment.id == id }) {
+			"Installment ${id.value} does not belong to payment plan ${this.id.value}"
+		}
+
 	fun select(): PaymentPlan {
 		if (status != PaymentPlanStatus.DRAFT) {
 			throw DomainConflictException(

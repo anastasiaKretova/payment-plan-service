@@ -49,6 +49,7 @@
 - Phase 5D reconciliation simplified locally: no separate task table or leases. A partial `(created_at, id)` index contains only CREATED/PENDING sessions, and a bounded scheduled query reads old unfinished sessions directly. A process-local keyset cursor advances between batches and wraps, preventing long-lived rows from starving later sessions.
 - HTTP start has a configurable two-second timeout and one immediate transport retry with the same idempotency key. Background CREATED replay remains only for crash/ambiguous-response recovery; PENDING sessions query status.
 - Callback and recovery share one terminal finalizer. All 48 tests pass after the cursor fairness test.
+- Separate post-5D cleanup complete: JPA adapters own public `get…` not-found errors and internal `require…` invariant errors, while optional `find…` stays nullable. Application services no longer construct lookup errors or repeat null checks; an unnecessary selected-plan search was removed. All 49 tests pass.
 
 ## In progress
 - Phase 5D reconciliation is complete. Next separate step is later scheduled installment collection.

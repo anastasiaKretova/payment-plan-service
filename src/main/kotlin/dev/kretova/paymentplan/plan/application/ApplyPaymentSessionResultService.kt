@@ -1,7 +1,6 @@
 package dev.kretova.paymentplan.plan.application
 
 import dev.kretova.paymentplan.common.error.DomainConflictException
-import dev.kretova.paymentplan.common.error.DomainNotFoundException
 import dev.kretova.paymentplan.common.time.Clock
 import dev.kretova.paymentplan.order.domain.Order
 import dev.kretova.paymentplan.order.domain.OrderRepository
@@ -25,23 +24,10 @@ class ApplyPaymentSessionResultService(
 ) {
 	@Transactional
 	fun execute(transactionId: String, result: PaymentResult): RecordedPaymentResult {
-		val initialSession = paymentSessionRepository.findByExternalTransactionId(transactionId)
-			?: throw sessionNotFound(transactionId)
-		val planId = paymentPlanRepository.findPlanIdByInstallmentId(initialSession.installmentId)
-			?: throw DomainNotFoundException(
-				code = "PAYMENT_PLAN_NOT_FOUND",
-				message = "Payment plan for installment ${initialSession.installmentId.value} was not found",
-			)
-		val orderId = paymentPlanRepository.findOrderIdByPlanId(planId)
-			?: throw DomainNotFoundException(
-				code = "ORDER_NOT_FOUND",
-				message = "Order for payment plan ${planId.value} was not found",
-			)
-		val order = checkNotNull(orderRepository.findByIdForUpdate(orderId)) {
-			"Order ${orderId.value} referenced by payment plan ${planId.value} does not exist"
-		}
-		val session = paymentSessionRepository.findByExternalTransactionId(transactionId)
-			?: throw sessionNotFound(transactionId)
+		val initialSession = paymentSessionRepository.getByExternalTransactionId(transactionId)
+		val plan = paymentPlanRepository.requireByInstallmentId(initialSession.installmentId)
+		val order = orderRepository.requireByIdForUpdate(plan.orderId)
+		val session = paymentSessionRepository.requireByExternalTransactionId(transactionId)
 
 		val targetStatus = result.toSessionStatus()
 		if (session.status == targetStatus) {
@@ -49,12 +35,7 @@ class ApplyPaymentSessionResultService(
 		}
 
 		val plans = paymentPlanRepository.findAllByOrderId(order.id)
-		val selectedPlan = plans.firstOrNull { plan -> plan.id == planId }
-			?: throw DomainNotFoundException(
-				code = "PAYMENT_PLAN_NOT_FOUND",
-				message = "Payment plan ${planId.value} was not found",
-			)
-		if (session.installmentId != selectedPlan.installments.first().id) {
+		if (session.installmentId != plan.installments.first().id) {
 			throw DomainConflictException(
 				code = "PAYMENT_SESSION_NOT_FIRST_INSTALLMENT",
 				message = "Only the first installment session can approve an order",
@@ -62,7 +43,7 @@ class ApplyPaymentSessionResultService(
 		}
 
 		return when (result) {
-			PaymentResult.SUCCEEDED -> finalizeSuccess(order, plans, selectedPlan.id, session)
+			PaymentResult.SUCCEEDED -> finalizeSuccess(order, plans, plan.id, session)
 			PaymentResult.DECLINED -> finalizeDecline(order, session)
 		}
 	}
@@ -90,7 +71,7 @@ class ApplyPaymentSessionResultService(
 		paymentSessionRepository.save(session.succeed())
 		paymentPlanRepository.saveAll(updatedPlans)
 		orderRepository.save(order.approve())
-		return RecordedPaymentResult(session.transactionId(), PaymentSessionStatus.SUCCEEDED)
+		return RecordedPaymentResult(session.transactionId, PaymentSessionStatus.SUCCEEDED)
 	}
 
 	private fun finalizeDecline(
@@ -109,16 +90,7 @@ class ApplyPaymentSessionResultService(
 		if (order.status == OrderStatus.NEW && !now.isBefore(order.expiresAt)) {
 			orderRepository.save(order.expire(now))
 		}
-		return RecordedPaymentResult(session.transactionId(), PaymentSessionStatus.DECLINED)
-	}
-
-	private fun sessionNotFound(transactionId: String) = DomainNotFoundException(
-		code = "PAYMENT_SESSION_NOT_FOUND",
-		message = "Payment session for transaction $transactionId was not found",
-	)
-
-	private fun PaymentSession.transactionId(): String = requireNotNull(externalTransactionId) {
-		"A terminal payment session must have an external transaction id"
+		return RecordedPaymentResult(session.transactionId, PaymentSessionStatus.DECLINED)
 	}
 
 	private fun PaymentResult.toSessionStatus(): PaymentSessionStatus = when (this) {
