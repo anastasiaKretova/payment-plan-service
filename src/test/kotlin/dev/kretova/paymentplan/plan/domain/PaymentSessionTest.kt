@@ -1,6 +1,7 @@
 package dev.kretova.paymentplan.plan.domain
 
 import java.time.Instant
+import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -18,6 +19,22 @@ class PaymentSessionTest {
 		assertEquals(installmentId, first.installmentId)
 		assertEquals(PaymentSessionStatus.CREATED, first.status)
 		assertNull(first.externalTransactionId)
+		assertNull(first.automaticAttemptDate)
+	}
+
+	@Test
+	fun `automatic session keeps its Moscow attempt date through completion`() {
+		val created = PaymentSession.createAutomatic(
+			PaymentSessionId.new(),
+			InstallmentId.new(),
+			Instant.parse("2026-10-12T23:00:00Z"),
+		)
+		val pending = created.markPending("automatic-42")
+		val declined = pending.decline(Instant.parse("2026-10-13T10:00:00Z"))
+
+		assertEquals(LocalDate.parse("2026-10-13"), created.automaticAttemptDate)
+		assertEquals(created.automaticAttemptDate, pending.automaticAttemptDate)
+		assertEquals(created.automaticAttemptDate, declined.automaticAttemptDate)
 	}
 
 	@Test

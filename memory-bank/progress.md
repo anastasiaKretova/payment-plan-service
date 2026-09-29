@@ -53,6 +53,7 @@
 - First-payment `paymentMethodId` receipt and atomic persistence passed 50 tests and was committed/pushed as `0ab885e`. Checkout consent and the neighbor's card binding are assumed; no mandate id or raw card data is stored.
 - Bounded later collection at/after 02:00 Moscow, card-reference request, durable PaymentSession claims, next-day OVERDUE retry, and PAID finalization are implemented. A PostgreSQL test covers a decline arriving the day after the attempt and blocks another attempt until the following date. This was committed/pushed as `66e81ad` with 52 passing tests.
 - ACTIVE → COMPLETED on the last successful installment keeps the opaque card reference and extends the existing unique chosen-plan index to COMPLETED. Unit, PostgreSQL, and REST checks cover intermediate ACTIVE and final COMPLETED states; all 54 tests pass.
+- Review bug fixed: persist an automatic attempt's Moscow date and enforce one `(installment_id, automatic_attempt_date)` at the database level. V2 backfills existing later-installment sessions and adds the index without changing V1. This closes a race not covered by the due-query history check alone, while leaving first-payment retries unrestricted. PostgreSQL and domain tests added; all 56 tests pass.
 
 ## In progress
 - Phase 5 implementation is complete; Phase 6 hardening is next.

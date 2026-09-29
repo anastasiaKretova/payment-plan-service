@@ -175,6 +175,7 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 - [x] PostgreSQL-backed `order_expiration_tasks`: transactional enqueue, due-time index, bounded one-shot `SKIP LOCKED` worker, and payment-in-progress handoff tests
 - [x] Bounded scan at/after 02:00 Moscow for due SCHEDULED/OVERDUE installments; create durable PaymentSession attempts with saved card reference, retry after later-payment decline on the next Moscow date, and continue daily without a cap until PAID
 - [x] Mark plan COMPLETED when all installments are PAID; keep COMPLETED in the existing chosen-plan index and cover the transition in unit/PostgreSQL tests
+- [x] Fix review bug: guard one automatic PaymentSession per installment per Moscow date with a partial unique database index; keep interactive first-payment retries unrestricted
 
 ### Phase 6 — Hardening
 - [ ] Actuator health (db)

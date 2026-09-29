@@ -22,6 +22,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.context.annotation.Primary
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
@@ -30,9 +31,13 @@ import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
 import java.math.BigDecimal
 import java.time.Instant
+import java.time.LocalDate
+import java.sql.Timestamp
+import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertFailsWith
 
 @SpringBootTest(properties = ["payment.collection.scheduler-initial-delay=PT1H"])
 @AutoConfigureMockMvc
@@ -158,6 +163,41 @@ class ScheduledCollectionTests {
 		assertEquals(1, collectDueInstallmentsService.execute(100))
 		assertNotNull(paymentSessionRepository.findInProgressByInstallmentId(secondInstallmentId))
 		assertEquals(0, collectDueInstallmentsService.execute(100))
+	}
+
+	@Test
+	fun `database rejects a second automatic attempt on the same Moscow date`() {
+		clock.current = Instant.parse("2026-09-29T10:00:00Z")
+		val created = createOrderService.execute(
+			CreateOrderCommand("shop-order-daily-unique", "customer-daily-unique", BigDecimal("100.00"), "RUB"),
+		)
+		val planId = created.plans.first().id
+		val installmentId = created.plans.first().installments[1].id
+		val first = activatePaymentPlanService.execute(planId)
+		recordPaymentSessionResultService.execute(
+			"local-callback-token",
+			first.transactionId,
+			PaymentResult.Succeeded("payment-method-daily-unique"),
+		)
+
+		clock.current = Instant.parse("2026-10-12T23:00:00Z")
+		assertEquals(1, collectDueInstallmentsService.execute(100))
+		val attempt = assertNotNull(paymentSessionRepository.findInProgressByInstallmentId(installmentId))
+		assertEquals(LocalDate.parse("2026-10-13"), attempt.automaticAttemptDate)
+		clock.current = Instant.parse("2026-10-13T10:00:00Z")
+		recordPaymentSessionResultService.execute("local-callback-token", attempt.transactionId, PaymentResult.Declined)
+		assertEquals(0, collectDueInstallmentsService.execute(100))
+
+		assertFailsWith<DataIntegrityViolationException> {
+			jdbcTemplate.update(
+				"""INSERT INTO payment_sessions (id, installment_id, status, created_at, automatic_attempt_date)
+				   VALUES (?, ?, 'CREATED', ?, ?)""",
+				UUID.randomUUID(),
+				installmentId.value,
+				Timestamp.from(clock.current),
+				java.sql.Date.valueOf(LocalDate.parse("2026-10-13")),
+			)
+		}
 	}
 }
 

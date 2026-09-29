@@ -51,10 +51,10 @@
 - UUID aggregate ids are Kotlin value classes defined next to their aggregate: OrderId, PaymentPlanId, and InstallmentId. CustomerId is a non-blank external string id beside Order.
 - Domain code reads time through `common.time.Clock`; `SystemClock` is the production implementation.
 - Git policy: keep completed changes uncommitted until the user explicitly approves commit/push.
-- During pre-release development, `V1__initial_schema.sql` is intentionally evolving and will collect the remaining base tables. Freeze V1 at the first shared/long-lived deployment; only then do migrations become append-only. A migration may contain several related tables.
+- Earlier pre-release steps evolved `V1__initial_schema.sql`; it is now left unchanged because it may already have been applied to a local database. New changes use append-only migrations. V2 adds the automatic-attempt date and its unique index.
 - Order has no speculative optimistic-lock version. Revisit locking when concurrent approval/expiry is implemented.
 - Phase 4 persistence is intentionally minimal: plan stores id/order/status/schedule type; installment stores id/plan/sequence/money/due-date/status. No derived count/interval/timestamps or future collection fields.
-- V1 currently permits only the implemented `DRAFT` plan and `SCHEDULED` installment states; extend it together with actual Phase 5 transitions before V1 is frozen.
+- V1 includes the implemented plan and installment transitions through Phase 5; later schema changes belong in new migrations.
 - Public create request uses nested Money. The REST contract is OpenAPI-first: Gradle generates DTOs and server interfaces, while handwritten adapters map them to the domain. Activation is not exposed until first collection exists.
 - Order keeps two identities separate: service `OrderId` is a UUID and shop `ExternalOrderId` is a required string. `external_id` is not globally unique without a merchant/shop identifier; no premature uniqueness constraint is added.
 - Generated API sources live only under ignored `build/generated/openapi` and are recreated before `compileKotlin`; only the YAML, Gradle configuration, controllers, mappers, handlers, and tests belong in Git.

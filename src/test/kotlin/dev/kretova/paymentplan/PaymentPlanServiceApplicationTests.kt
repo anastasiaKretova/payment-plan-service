@@ -91,7 +91,7 @@ class PaymentPlanServiceApplicationTests {
 			String::class.java,
 		)
 
-		assertEquals("1", latestMigration)
+		assertEquals("2", latestMigration)
 	}
 
 	@Test

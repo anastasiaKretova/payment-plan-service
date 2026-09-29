@@ -3,6 +3,8 @@ package dev.kretova.paymentplan.plan.domain
 import dev.kretova.paymentplan.common.error.DomainConflictException
 import dev.kretova.paymentplan.common.error.DomainValidationException
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 class PaymentSession private constructor(
 	val id: PaymentSessionId,
@@ -11,6 +13,7 @@ class PaymentSession private constructor(
 	val status: PaymentSessionStatus,
 	val createdAt: Instant,
 	val completedAt: Instant?,
+	val automaticAttemptDate: LocalDate?,
 ) {
 	val transactionId: String
 		get() = checkNotNull(externalTransactionId) {
@@ -50,7 +53,7 @@ class PaymentSession private constructor(
 			)
 		}
 
-		return PaymentSession(id, installmentId, transactionId, PaymentSessionStatus.PENDING, createdAt, null)
+		return PaymentSession(id, installmentId, transactionId, PaymentSessionStatus.PENDING, createdAt, null, automaticAttemptDate)
 	}
 
 	fun succeed(at: Instant): PaymentSession = complete(PaymentSessionStatus.SUCCEEDED, at)
@@ -68,7 +71,7 @@ class PaymentSession private constructor(
 			)
 		}
 
-		return PaymentSession(id, installmentId, externalTransactionId, targetStatus, createdAt, at)
+		return PaymentSession(id, installmentId, externalTransactionId, targetStatus, createdAt, at, automaticAttemptDate)
 	}
 
 	companion object {
@@ -76,7 +79,21 @@ class PaymentSession private constructor(
 			id: PaymentSessionId,
 			installmentId: InstallmentId,
 			createdAt: Instant,
-		): PaymentSession = PaymentSession(id, installmentId, null, PaymentSessionStatus.CREATED, createdAt, null)
+		): PaymentSession = PaymentSession(id, installmentId, null, PaymentSessionStatus.CREATED, createdAt, null, null)
+
+		fun createAutomatic(
+			id: PaymentSessionId,
+			installmentId: InstallmentId,
+			createdAt: Instant,
+		): PaymentSession = PaymentSession(
+			id,
+			installmentId,
+			null,
+			PaymentSessionStatus.CREATED,
+			createdAt,
+			null,
+			createdAt.atZone(MOSCOW_ZONE).toLocalDate(),
+		)
 
 		fun restore(
 			id: PaymentSessionId,
@@ -85,6 +102,9 @@ class PaymentSession private constructor(
 			status: PaymentSessionStatus,
 			createdAt: Instant,
 			completedAt: Instant?,
-		): PaymentSession = PaymentSession(id, installmentId, externalTransactionId, status, createdAt, completedAt)
+			automaticAttemptDate: LocalDate?,
+		): PaymentSession = PaymentSession(id, installmentId, externalTransactionId, status, createdAt, completedAt, automaticAttemptDate)
+
+		private val MOSCOW_ZONE: ZoneId = ZoneId.of("Europe/Moscow")
 	}
 }

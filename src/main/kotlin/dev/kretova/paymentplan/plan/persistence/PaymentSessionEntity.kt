@@ -11,6 +11,7 @@ import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.Table
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 @Entity
@@ -34,11 +35,15 @@ class PaymentSessionEntity(
 
 	@Column(name = "completed_at")
 	var completedAt: Instant?,
+
+	@Column(name = "automatic_attempt_date")
+	var automaticAttemptDate: LocalDate?,
 ) {
 	fun updateFrom(session: PaymentSession) {
 		externalTransactionId = session.externalTransactionId
 		status = session.status
 		completedAt = session.completedAt
+		automaticAttemptDate = session.automaticAttemptDate
 	}
 
 	fun toDomain(): PaymentSession = PaymentSession.restore(
@@ -48,6 +53,7 @@ class PaymentSessionEntity(
 		status = status,
 		createdAt = createdAt,
 		completedAt = completedAt,
+		automaticAttemptDate = automaticAttemptDate,
 	)
 
 	companion object {
@@ -58,6 +64,7 @@ class PaymentSessionEntity(
 			status = session.status,
 			createdAt = session.createdAt,
 			completedAt = session.completedAt,
+			automaticAttemptDate = session.automaticAttemptDate,
 		)
 	}
 }

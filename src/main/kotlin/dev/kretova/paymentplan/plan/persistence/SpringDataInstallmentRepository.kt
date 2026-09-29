@@ -26,7 +26,7 @@ interface SpringDataInstallmentRepository : JpaRepository<InstallmentEntity, UUI
 				WHERE session.installment_id = installment.id
 				  AND (
 					session.status IN ('CREATED', 'PENDING')
-					OR CAST(session.created_at AT TIME ZONE 'Europe/Moscow' AS date) = :throughDate
+					OR session.automatic_attempt_date = :throughDate
 					OR (session.status = 'DECLINED' AND CAST(session.completed_at AT TIME ZONE 'Europe/Moscow' AS date) = :throughDate)
 				  )
 			  )

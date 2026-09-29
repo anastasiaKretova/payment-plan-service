@@ -32,7 +32,7 @@ class ClaimDueInstallmentsService(
 				val installment = plan.getInstallment(installmentId)
 				val order = orderRepository.requireById(plan.orderId)
 				val session = paymentSessionRepository.save(
-					PaymentSession.create(PaymentSessionId.new(), installmentId, now),
+					PaymentSession.createAutomatic(PaymentSessionId.new(), installmentId, now),
 				)
 				StartPaymentSessionCommand(
 					sessionId = session.id,

@@ -131,11 +131,12 @@ PaymentSessionGateway.start(
 
 ### `payment_sessions`
 
-Fields: `id`, `installment_id`, `external_transaction_id`, `status`, `created_at`, `completed_at`.
+Fields: `id`, `installment_id`, `external_transaction_id`, `status`, `created_at`, `completed_at`, nullable `automatic_attempt_date`.
 
 - `id` is generated and persisted before the network call and is also the neighbor idempotency key.
 - `external_transaction_id` is nullable until the create-session response is recorded and later identifies callbacks.
 - Keep at most one non-terminal CREATED/PENDING attempt per installment with a partial unique index.
+- A separate partial unique index on `(installment_id, automatic_attempt_date)` where the date is non-null protects one automatic attempt per Moscow date even after the earlier session becomes DECLINED. First-payment sessions have a null automatic date and retain same-day user retries.
 - A first-payment retry after DECLINED creates a new row and new redirect; an automatic later retry creates a new row without redirect. Previous sessions remain as history. `completed_at` is required for terminal rows and prevents a late decline from triggering another charge on that same Moscow date.
 
 JPA records store amount and currency as ordinary columns and map them to/from domain `Money`. Do not annotate the domain `Money` value object as a JPA entity or expose JPA records through REST.
@@ -161,7 +162,7 @@ JPA records store amount and currency as ordinary columns and map them to/from d
 - The partial unique SELECTED/ACTIVE index is the final database guard; constraint violations become a domain conflict.
 - A definite failure changes only its PaymentSession to DECLINED; the first installment already remains SCHEDULED and the plan remains SELECTED.
 - An unknown result keeps the PaymentSession PENDING for recovery with the same key; Installment keeps its existing SCHEDULED or OVERDUE status.
-- Later collection creates/claims one non-terminal PaymentSession per installment, so overlapping job instances cannot both start collection.
+- Later collection claims one non-terminal PaymentSession per installment under a row lock. The unique automatic-day index is the final database guard if overlapping job instances race across query snapshots.
 
 ## Scheduled work
 
