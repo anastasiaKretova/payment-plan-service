@@ -95,6 +95,7 @@ PaymentSessionGateway.start(
 - We define the neighbor contract ourselves in v1; it is not an already published external API. The HTTP adapter synchronously calls `POST /payment-sessions`; `Idempotency-Key` is the stable UUID of one local PaymentSession. The response contains `transactionId`, `status: PENDING`, and `redirectUrl`.
 - Repeating `POST` with the same key and request body returns the original creation response with the same transaction id and redirect URL, without creating another session. The creation response remains `PENDING` even if the payment has since completed; the current result comes from the status endpoint. This covers a lost response to the synchronous call or a failure between the external call and local persistence. A new user payment attempt after a definite decline uses a new local session and key.
 - `GET /payment-sessions/{transactionId}` returns the current `status: PENDING | SUCCEEDED | DECLINED`; `PENDING` means there is no terminal result to apply yet. On first-payment success, both callback and status response include the opaque neighbor-owned `paymentMethodId` of the card the user selected after redirect. The shared finalizer requires it, so a lost callback can be recovered by status lookup.
+- For later automatic charges, `POST /payment-sessions` carries the saved `paymentMethodId` and the same per-session idempotency key but has no redirect URL in its `PENDING` response. Every success result includes the same `paymentMethodId`, allowing mismatch detection; a decline has none.
 - At session creation, only `externalTransactionId` is persisted locally; `redirectUrl` is returned to the frontend but is not business state and is not stored. After first-payment success, the selected plan retains the opaque `paymentMethodId` for later automatic charges. Raw card details remain exclusively with the neighbor.
 - v1 includes an HTTP `RestClient` adapter selected with `PAYMENT_SERVICE_MODE=http` and a deterministic local stub used by default.
 
@@ -114,7 +115,7 @@ PaymentSessionGateway.start(
 
 ### `payment_plans`
 
-`id`, `order_id`, `status`, `schedule_type`
+`id`, `order_id`, `status`, `schedule_type`, `payment_method_id`
 
 - Foreign key to orders.
 - Installment count and interval are derived from `schedule_type`; plan creation time is the parent Order time.
@@ -125,17 +126,17 @@ PaymentSessionGateway.start(
 `id`, `plan_id`, `sequence_number`, `amount NUMERIC(19,2)`, `currency VARCHAR(3)`, `due_date DATE`, `status`
 
 - Unique `(plan_id, sequence)`.
-- Attempt/session state is not stored here. SCHEDULED describes an unpaid obligation before a definite later-payment refusal; the planned OVERDUE state makes an unpaid declined later installment visible while daily attempts continue. PAID is applied only after a successful attempt.
+- Attempt/session state is not stored here. SCHEDULED describes an unpaid obligation before a definite later-payment refusal; OVERDUE makes an unpaid declined later installment visible while daily attempts continue. PAID is applied only after a successful attempt.
 - Plans are aggregate roots; installments are not exposed through an independent repository API.
 
 ### `payment_sessions`
 
-Minimal proposed fields: `id`, `installment_id`, `external_transaction_id`, `status`, `created_at`.
+Fields: `id`, `installment_id`, `external_transaction_id`, `status`, `created_at`, `completed_at`.
 
 - `id` is generated and persisted before the network call and is also the neighbor idempotency key.
 - `external_transaction_id` is nullable until the create-session response is recorded and later identifies callbacks.
 - Keep at most one non-terminal CREATED/PENDING attempt per installment with a partial unique index.
-- A new retry after DECLINED creates a new row and therefore a new redirect; previous sessions remain as history.
+- A first-payment retry after DECLINED creates a new row and new redirect; an automatic later retry creates a new row without redirect. Previous sessions remain as history. `completed_at` is required for terminal rows and prevents a late decline from triggering another charge on that same Moscow date.
 
 JPA records store amount and currency as ordinary columns and map them to/from domain `Money`. Do not annotate the domain `Money` value object as a JPA entity or expose JPA records through REST.
 

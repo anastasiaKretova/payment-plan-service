@@ -31,10 +31,14 @@ class PaymentSessionEntity(
 
 	@Column(name = "created_at", nullable = false)
 	var createdAt: Instant,
+
+	@Column(name = "completed_at")
+	var completedAt: Instant?,
 ) {
 	fun updateFrom(session: PaymentSession) {
 		externalTransactionId = session.externalTransactionId
 		status = session.status
+		completedAt = session.completedAt
 	}
 
 	fun toDomain(): PaymentSession = PaymentSession.restore(
@@ -43,6 +47,7 @@ class PaymentSessionEntity(
 		externalTransactionId = externalTransactionId,
 		status = status,
 		createdAt = createdAt,
+		completedAt = completedAt,
 	)
 
 	companion object {
@@ -52,6 +57,7 @@ class PaymentSessionEntity(
 			externalTransactionId = session.externalTransactionId,
 			status = session.status,
 			createdAt = session.createdAt,
+			completedAt = session.completedAt,
 		)
 	}
 }

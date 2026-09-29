@@ -24,10 +24,10 @@ class ApplyPaymentSessionResultService(
 ) {
 	@Transactional
 	fun execute(transactionId: String, result: PaymentResult): RecordedPaymentResult {
-		val initialSession = paymentSessionRepository.getByExternalTransactionId(transactionId)
-		val plan = paymentPlanRepository.requireByInstallmentId(initialSession.installmentId)
-		val order = orderRepository.requireByIdForUpdate(plan.orderId)
+		val orderId = paymentSessionRepository.getOrderIdByExternalTransactionId(transactionId)
+		val order = orderRepository.requireByIdForUpdate(orderId)
 		val session = paymentSessionRepository.requireByExternalTransactionId(transactionId)
+		val plan = paymentPlanRepository.requireByInstallmentId(session.installmentId)
 
 		val targetStatus = result.toSessionStatus()
 		if (session.status == targetStatus) {
@@ -40,14 +40,11 @@ class ApplyPaymentSessionResultService(
 			return RecordedPaymentResult(transactionId, session.status)
 		}
 
-		val plans = paymentPlanRepository.findAllByOrderId(order.id)
-		if (session.installmentId != plan.installments.first().id) {
-			throw DomainConflictException(
-				code = "PAYMENT_SESSION_NOT_FIRST_INSTALLMENT",
-				message = "Only the first installment session can approve an order",
-			)
+		if (plan.getInstallment(session.installmentId).sequenceNumber > 1) {
+			return finalizeLaterPayment(plan, session, result)
 		}
 
+		val plans = paymentPlanRepository.findAllByOrderId(order.id)
 		return when (result) {
 			is PaymentResult.Succeeded -> finalizeSuccess(order, plans, plan.id, session, result.paymentMethodId)
 			PaymentResult.Declined -> finalizeDecline(order, session)
@@ -75,7 +72,7 @@ class ApplyPaymentSessionResultService(
 				else -> plan
 			}
 		}
-		paymentSessionRepository.save(session.succeed())
+		paymentSessionRepository.save(session.succeed(clock.now()))
 		paymentPlanRepository.saveAll(updatedPlans)
 		orderRepository.save(order.approve())
 		return RecordedPaymentResult(session.transactionId, PaymentSessionStatus.SUCCEEDED)
@@ -92,12 +89,36 @@ class ApplyPaymentSessionResultService(
 			)
 		}
 
-		paymentSessionRepository.save(session.decline())
 		val now = clock.now()
+		paymentSessionRepository.save(session.decline(now))
 		if (order.status == OrderStatus.NEW && !now.isBefore(order.expiresAt)) {
 			orderRepository.save(order.expire(now))
 		}
 		return RecordedPaymentResult(session.transactionId, PaymentSessionStatus.DECLINED)
+	}
+
+	private fun finalizeLaterPayment(
+		plan: PaymentPlan,
+		session: PaymentSession,
+		result: PaymentResult,
+	): RecordedPaymentResult {
+		if (plan.status != PaymentPlanStatus.ACTIVE) {
+			throw DomainConflictException(
+				code = "PAYMENT_PLAN_NOT_ACTIVE",
+				message = "Only an ACTIVE plan can process a later payment result",
+			)
+		}
+		val succeeded = result is PaymentResult.Succeeded
+		if (result is PaymentResult.Succeeded && result.paymentMethodId != plan.paymentMethodId) {
+			throw DomainConflictException(
+				code = "PAYMENT_METHOD_ID_CONFLICT",
+				message = "Payment method id differs from the one bound to the plan",
+			)
+		}
+		val now = clock.now()
+		paymentSessionRepository.save(if (succeeded) session.succeed(now) else session.decline(now))
+		paymentPlanRepository.save(plan.recordLaterPayment(session.installmentId, succeeded))
+		return RecordedPaymentResult(session.transactionId, result.toSessionStatus())
 	}
 
 	private fun PaymentResult.toSessionStatus(): PaymentSessionStatus = when (this) {

@@ -55,6 +55,26 @@ class PaymentPlan private constructor(
 		return PaymentPlan(id, orderId, scheduleType, PaymentPlanStatus.ACTIVE, paymentMethodId, paidInstallments)
 	}
 
+	fun recordLaterPayment(installmentId: InstallmentId, succeeded: Boolean): PaymentPlan {
+		if (status != PaymentPlanStatus.ACTIVE) {
+			throw DomainConflictException(
+				code = "PAYMENT_PLAN_NOT_ACTIVE",
+				message = "Only an ACTIVE payment plan can process a later installment",
+			)
+		}
+		val installment = getInstallment(installmentId)
+		if (installment.sequenceNumber == 1) {
+			throw DomainConflictException(
+				code = "NOT_LATER_INSTALLMENT",
+				message = "The first installment is processed during plan activation",
+			)
+		}
+		val updated = installments.map { current ->
+			if (current.id != installmentId) current else if (succeeded) current.pay() else current.markOverdue()
+		}
+		return PaymentPlan(id, orderId, scheduleType, status, paymentMethodId, updated)
+	}
+
 	fun reject(): PaymentPlan {
 		if (status == PaymentPlanStatus.REJECTED) {
 			return this

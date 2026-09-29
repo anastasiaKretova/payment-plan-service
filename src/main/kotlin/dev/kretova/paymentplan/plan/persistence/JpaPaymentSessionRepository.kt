@@ -44,6 +44,13 @@ class JpaPaymentSessionRepository(
 		findByExternalTransactionId(transactionId)
 			?: throw NoSuchElementException("Payment session for transaction $transactionId disappeared during processing")
 
+	override fun getOrderIdByExternalTransactionId(transactionId: String): OrderId =
+		springDataRepository.findOrderIdByExternalTransactionId(transactionId)?.let(::OrderId)
+			?: throw DomainNotFoundException(
+				code = "PAYMENT_SESSION_NOT_FOUND",
+				message = "Payment session for transaction $transactionId was not found",
+			)
+
 	override fun findInProgressByInstallmentId(installmentId: InstallmentId): PaymentSession? =
 		springDataRepository.findFirstByInstallmentIdAndStatusIn(installmentId.value, IN_PROGRESS_STATUSES)
 			?.toDomain()

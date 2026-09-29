@@ -42,9 +42,11 @@ class PaymentSessionTest {
 			Instant.parse("2026-09-24T10:00:00Z"),
 		).markPending("transaction-42")
 
-		val succeeded = pending.succeed()
+		val completedAt = Instant.parse("2026-09-24T10:02:00Z")
+		val succeeded = pending.succeed(completedAt)
 		assertEquals(PaymentSessionStatus.SUCCEEDED, succeeded.status)
-		assertEquals(PaymentSessionStatus.DECLINED, pending.decline().status)
-		assertSame(succeeded, succeeded.succeed())
+		assertEquals(completedAt, succeeded.completedAt)
+		assertEquals(PaymentSessionStatus.DECLINED, pending.decline(completedAt).status)
+		assertSame(succeeded, succeeded.succeed(completedAt))
 	}
 }

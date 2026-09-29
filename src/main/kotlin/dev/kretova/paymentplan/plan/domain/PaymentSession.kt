@@ -10,6 +10,7 @@ class PaymentSession private constructor(
 	val externalTransactionId: String?,
 	val status: PaymentSessionStatus,
 	val createdAt: Instant,
+	val completedAt: Instant?,
 ) {
 	val transactionId: String
 		get() = checkNotNull(externalTransactionId) {
@@ -21,6 +22,12 @@ class PaymentSession private constructor(
 			throw DomainValidationException(
 				code = "INVALID_PAYMENT_SESSION_STATE",
 				message = "Only a CREATED payment session may omit an external transaction id",
+			)
+		}
+		if ((status in setOf(PaymentSessionStatus.SUCCEEDED, PaymentSessionStatus.DECLINED)) != (completedAt != null)) {
+			throw DomainValidationException(
+				code = "INVALID_PAYMENT_SESSION_STATE",
+				message = "Only a terminal payment session must have a completion time",
 			)
 		}
 	}
@@ -43,14 +50,14 @@ class PaymentSession private constructor(
 			)
 		}
 
-		return PaymentSession(id, installmentId, transactionId, PaymentSessionStatus.PENDING, createdAt)
+		return PaymentSession(id, installmentId, transactionId, PaymentSessionStatus.PENDING, createdAt, null)
 	}
 
-	fun succeed(): PaymentSession = complete(PaymentSessionStatus.SUCCEEDED)
+	fun succeed(at: Instant): PaymentSession = complete(PaymentSessionStatus.SUCCEEDED, at)
 
-	fun decline(): PaymentSession = complete(PaymentSessionStatus.DECLINED)
+	fun decline(at: Instant): PaymentSession = complete(PaymentSessionStatus.DECLINED, at)
 
-	private fun complete(targetStatus: PaymentSessionStatus): PaymentSession {
+	private fun complete(targetStatus: PaymentSessionStatus, at: Instant): PaymentSession {
 		if (status == targetStatus) {
 			return this
 		}
@@ -61,7 +68,7 @@ class PaymentSession private constructor(
 			)
 		}
 
-		return PaymentSession(id, installmentId, externalTransactionId, targetStatus, createdAt)
+		return PaymentSession(id, installmentId, externalTransactionId, targetStatus, createdAt, at)
 	}
 
 	companion object {
@@ -69,7 +76,7 @@ class PaymentSession private constructor(
 			id: PaymentSessionId,
 			installmentId: InstallmentId,
 			createdAt: Instant,
-		): PaymentSession = PaymentSession(id, installmentId, null, PaymentSessionStatus.CREATED, createdAt)
+		): PaymentSession = PaymentSession(id, installmentId, null, PaymentSessionStatus.CREATED, createdAt, null)
 
 		fun restore(
 			id: PaymentSessionId,
@@ -77,6 +84,7 @@ class PaymentSession private constructor(
 			externalTransactionId: String?,
 			status: PaymentSessionStatus,
 			createdAt: Instant,
-		): PaymentSession = PaymentSession(id, installmentId, externalTransactionId, status, createdAt)
+			completedAt: Instant?,
+		): PaymentSession = PaymentSession(id, installmentId, externalTransactionId, status, createdAt, completedAt)
 	}
 }

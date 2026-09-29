@@ -84,14 +84,14 @@ Commands derive actionability from the parent Order: only NEW and unexpired Orde
 
 ## 6. Later scheduled collection
 
-This step is not implemented and its failure/overdue policy still needs a separate decision. The agreed prerequisites are:
+The chosen flow is implemented:
 
 1. Checkout obtains the user's consent to charge the card chosen for the first payment automatically later. The neighbor binds that card and returns an opaque `paymentMethodId` only after first-payment success; callback and status lookup must both expose it so reconciliation can recover a lost callback.
 2. Save that reference on the selected plan when first-payment success makes it ACTIVE. Do not save card number/CVV or a separate mandate id.
-3. At 02:00 Europe/Moscow, find bounded due SCHEDULED or OVERDUE installments on ACTIVE plans. Create one PaymentSession per attempt and send the stored card reference to the neighbor outside the database transaction.
+3. At or after 02:00 Europe/Moscow, a minute worker finds a bounded batch of due SCHEDULED or OVERDUE installments on ACTIVE plans. A row lock with `SKIP LOCKED` and a partial due index prevent overlapping claims. Create one durable CREATED PaymentSession per attempt, commit, and send the stored card reference to the neighbor outside the database transaction.
 4. PaymentSession, not Installment, owns CREATED/PENDING/DECLINED/SUCCEEDED attempt state. A definite automatic decline changes SCHEDULED → OVERDUE or leaves an already OVERDUE installment there. A later success changes SCHEDULED/OVERDUE → PAID. An unknown outcome leaves the installment unchanged until reconciliation resolves the session.
-5. After a decline, permit another new session only on the next Moscow date. Check session history so a restarted job cannot make two new automatic attempts on the same day; an unfinished CREATED/PENDING session is recovered with its existing key instead of creating another. Repeat daily without a cap until PAID; additional debtor handling is deferred.
-6. After every later success, if all plan installments are PAID, change ACTIVE → COMPLETED.
+5. After a decline, permit another new session only on the next Moscow date. Check session `createdAt` and terminal `completedAt` history so a restarted job cannot make two new automatic attempts on the same day and a late decline cannot trigger a same-day retry. An unfinished CREATED/PENDING session is recovered with its existing key instead of creating another. Repeat daily without a cap until PAID; additional debtor handling is deferred.
+6. After every later success, if all plan installments are PAID, change ACTIVE → COMPLETED. This completion transition is a separate future step.
 
 ## 7. PENDING recovery
 

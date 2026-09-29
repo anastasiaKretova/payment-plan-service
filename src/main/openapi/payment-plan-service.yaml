@@ -385,7 +385,7 @@ components:
 
     InstallmentStatus:
       type: string
-      enum: [SCHEDULED, PAID]
+      enum: [SCHEDULED, OVERDUE, PAID]
 
     PaymentSessionStatus:
       type: string

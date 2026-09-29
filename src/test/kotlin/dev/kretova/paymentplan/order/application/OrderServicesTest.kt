@@ -132,6 +132,11 @@ private class InMemoryPaymentPlanRepository : PaymentPlanRepository {
 	override fun findAllByOrderId(orderId: OrderId): List<PaymentPlan> =
 		plans.values.filter { plan -> plan.orderId == orderId }
 
+	override fun findDueInstallmentIdsForCollection(
+		throughDate: java.time.LocalDate,
+		batchSize: Int,
+	): List<InstallmentId> = emptyList()
+
 	override fun getAllByOrderIdWithTarget(orderId: OrderId, targetId: PaymentPlanId): OrderPlansWithTarget {
 		val orderPlans = findAllByOrderId(orderId)
 		val target = orderPlans.firstOrNull { plan -> plan.id == targetId }

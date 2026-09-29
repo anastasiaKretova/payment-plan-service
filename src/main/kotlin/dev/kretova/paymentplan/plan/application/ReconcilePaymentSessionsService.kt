@@ -71,6 +71,7 @@ class ReconcilePaymentSessionsService(
 				installmentId = installment.id,
 				customerId = order.customerId,
 				money = installment.money,
+				paymentMethodId = if (installment.sequenceNumber == 1) null else plan.paymentMethodId,
 			),
 		)
 		recordPaymentSessionService.execute(plan.id, session.id, started.transactionId)

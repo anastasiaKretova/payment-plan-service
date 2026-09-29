@@ -5,6 +5,7 @@ import dev.kretova.paymentplan.plan.application.PaymentSessionGateway
 import dev.kretova.paymentplan.plan.application.PaymentResult
 import dev.kretova.paymentplan.plan.application.StartPaymentSessionCommand
 import dev.kretova.paymentplan.plan.application.StartedPaymentSession
+import com.fasterxml.jackson.annotation.JsonInclude
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
@@ -112,6 +113,7 @@ class HttpPaymentSessionGateway private constructor(
 					customerId = command.customerId.value,
 					amount = command.money.amount,
 					currency = command.money.currencyCode,
+					paymentMethodId = command.paymentMethodId,
 				),
 			)
 			.retrieve()
@@ -125,10 +127,17 @@ class HttpPaymentSessionGateway private constructor(
 			throw invalidResponse("Payment service returned an empty transaction id")
 		}
 
-		val redirectUrl = runCatching { URI.create(response.redirectUrl) }
-			.getOrElse { cause -> throw invalidResponse("Payment service returned an invalid redirect URL", cause) }
-		if (!redirectUrl.isAbsolute || redirectUrl.scheme !in setOf("http", "https")) {
-			throw invalidResponse("Payment service returned an invalid redirect URL")
+		val redirectUrl = if (command.paymentMethodId == null) {
+			val value = response.redirectUrl ?: throw invalidResponse("Payment service returned no redirect URL")
+			runCatching { URI.create(value) }
+				.getOrElse { cause -> throw invalidResponse("Payment service returned an invalid redirect URL", cause) }
+				.also { uri ->
+					if (!uri.isAbsolute || uri.scheme !in setOf("http", "https")) {
+						throw invalidResponse("Payment service returned an invalid redirect URL")
+					}
+				}
+		} else {
+			null
 		}
 
 		return StartedPaymentSession(response.transactionId, redirectUrl)
@@ -152,6 +161,7 @@ class HttpPaymentSessionGateway private constructor(
 	}
 }
 
+@JsonInclude(JsonInclude.Include.NON_NULL)
 private data class CreatePaymentSessionRequest(
 	val orderId: UUID,
 	val planId: UUID,
@@ -159,12 +169,13 @@ private data class CreatePaymentSessionRequest(
 	val customerId: String,
 	val amount: BigDecimal,
 	val currency: String,
+	val paymentMethodId: String?,
 )
 
 private data class PaymentSessionHttpResponse(
 	val transactionId: String,
 	val status: String,
-	val redirectUrl: String,
+	val redirectUrl: String? = null,
 )
 
 private data class PaymentSessionStatusHttpResponse(

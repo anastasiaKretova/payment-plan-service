@@ -19,7 +19,7 @@ class StubPaymentSessionGateway : PaymentSessionGateway {
 		val transactionId = "payment-${command.sessionId.value}"
 		return StartedPaymentSession(
 			transactionId = transactionId,
-			redirectUrl = URI.create("https://payments.local/checkout/$transactionId"),
+			redirectUrl = if (command.paymentMethodId == null) URI.create("https://payments.local/checkout/$transactionId") else null,
 		)
 	}
 

@@ -25,14 +25,23 @@ class Installment private constructor(
 		if (status == InstallmentStatus.PAID) {
 			return this
 		}
-		if (status != InstallmentStatus.SCHEDULED) {
+		if (status !in setOf(InstallmentStatus.SCHEDULED, InstallmentStatus.OVERDUE)) {
 			throw DomainConflictException(
 				code = "INSTALLMENT_NOT_PAYABLE",
-				message = "Only a SCHEDULED installment can be paid",
+				message = "Only a SCHEDULED or OVERDUE installment can be paid",
 			)
 		}
 
 		return Installment(id, sequenceNumber, money, dueDate, InstallmentStatus.PAID)
+	}
+
+	fun markOverdue(): Installment = when (status) {
+		InstallmentStatus.SCHEDULED -> Installment(id, sequenceNumber, money, dueDate, InstallmentStatus.OVERDUE)
+		InstallmentStatus.OVERDUE -> this
+		InstallmentStatus.PAID -> throw DomainConflictException(
+			code = "INSTALLMENT_ALREADY_PAID",
+			message = "A PAID installment cannot become OVERDUE",
+		)
 	}
 
 	companion object {

@@ -8,6 +8,7 @@ import dev.kretova.paymentplan.plan.domain.PaymentPlanId
 import dev.kretova.paymentplan.plan.domain.PaymentPlanRepository
 import dev.kretova.paymentplan.plan.domain.OrderPlansWithTarget
 import org.springframework.stereotype.Repository
+import java.time.LocalDate
 import java.util.UUID
 
 @Repository
@@ -61,6 +62,13 @@ class JpaPaymentPlanRepository(
 			.map { entity -> entity.toDomain(installmentsByPlanId[entity.id].orEmpty()) }
 			.sortedBy { plan -> plan.scheduleType.ordinal }
 	}
+
+	override fun findDueInstallmentIdsForCollection(
+		throughDate: LocalDate,
+		batchSize: Int,
+	): List<InstallmentId> = installmentRepository
+		.findDueForCollection(throughDate, batchSize)
+		.map { installment -> InstallmentId(installment.id) }
 
 	private fun PaymentPlanEntity.toDomain(installments: List<InstallmentEntity>): PaymentPlan =
 		PaymentPlan.restore(

@@ -15,11 +15,12 @@ data class StartPaymentSessionCommand(
 	val installmentId: InstallmentId,
 	val customerId: CustomerId,
 	val money: Money,
+	val paymentMethodId: String? = null,
 )
 
 data class StartedPaymentSession(
 	val transactionId: String,
-	val redirectUrl: URI,
+	val redirectUrl: URI?,
 )
 
 interface PaymentSessionGateway {

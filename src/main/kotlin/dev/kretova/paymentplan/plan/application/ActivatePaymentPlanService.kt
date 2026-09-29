@@ -37,7 +37,7 @@ class ActivatePaymentPlanService(
 			planId = updated.id,
 			planStatus = updated.status,
 			transactionId = session.transactionId,
-			redirectUrl = session.redirectUrl,
+			redirectUrl = checkNotNull(session.redirectUrl) { "First-payment session requires a redirect URL" },
 		)
 	}
 }

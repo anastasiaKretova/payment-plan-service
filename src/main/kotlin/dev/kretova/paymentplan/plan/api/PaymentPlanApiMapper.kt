@@ -65,5 +65,6 @@ private fun DomainPaymentPlanStatus.toApiResponse(): PaymentPlanStatus = when (t
 
 private fun DomainInstallmentStatus.toApiResponse(): InstallmentStatus = when (this) {
 	DomainInstallmentStatus.SCHEDULED -> InstallmentStatus.SCHEDULED
+	DomainInstallmentStatus.OVERDUE -> InstallmentStatus.OVERDUE
 	DomainInstallmentStatus.PAID -> InstallmentStatus.PAID
 }

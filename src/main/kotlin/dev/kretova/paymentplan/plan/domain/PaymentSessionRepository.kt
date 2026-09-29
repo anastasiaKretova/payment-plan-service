@@ -16,6 +16,8 @@ interface PaymentSessionRepository {
 
 	fun requireByExternalTransactionId(transactionId: String): PaymentSession
 
+	fun getOrderIdByExternalTransactionId(transactionId: String): OrderId
+
 	fun findInProgressByInstallmentId(installmentId: InstallmentId): PaymentSession?
 
 	fun existsInProgressByOrderId(orderId: OrderId): Boolean

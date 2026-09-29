@@ -10,6 +10,18 @@ import java.util.UUID
 interface SpringDataPaymentSessionRepository : JpaRepository<PaymentSessionEntity, UUID> {
 	fun findByExternalTransactionId(externalTransactionId: String): PaymentSessionEntity?
 
+	@Query(
+		value = """
+			SELECT plan.order_id
+			FROM payment_sessions session
+			JOIN installments installment ON installment.id = session.installment_id
+			JOIN payment_plans plan ON plan.id = installment.plan_id
+			WHERE session.external_transaction_id = :transactionId
+		""",
+		nativeQuery = true,
+	)
+	fun findOrderIdByExternalTransactionId(@Param("transactionId") transactionId: String): UUID?
+
 	fun findFirstByInstallmentIdAndStatusIn(
 		installmentId: UUID,
 		statuses: Collection<PaymentSessionStatus>,

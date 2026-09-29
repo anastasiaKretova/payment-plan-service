@@ -13,6 +13,7 @@ import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
 import org.springframework.test.web.client.MockRestServiceServer
 import org.springframework.test.web.client.match.MockRestRequestMatchers.header
+import org.springframework.test.web.client.match.MockRestRequestMatchers.content
 import org.springframework.test.web.client.match.MockRestRequestMatchers.method
 import org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo
 import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
@@ -23,6 +24,7 @@ import java.math.BigDecimal
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 
 class HttpPaymentSessionGatewayTest {
 	@Test
@@ -79,6 +81,39 @@ class HttpPaymentSessionGatewayTest {
 			)
 
 		assertEquals(PaymentResult.Succeeded("payment-method-42"), gateway.getResult("transaction-42"))
+		server.verify()
+	}
+
+	@Test
+	fun `starts automatic collection with saved payment method and no redirect`() {
+		val sessionId = PaymentSessionId.new()
+		val restClientBuilder = RestClient.builder()
+		val server = MockRestServiceServer.bindTo(restClientBuilder).build()
+		val gateway = HttpPaymentSessionGateway(restClientBuilder, "http://payments.test", startRetries = 1)
+		server.expect(requestTo("http://payments.test/payment-sessions"))
+			.andExpect(method(HttpMethod.POST))
+			.andExpect(header("Idempotency-Key", sessionId.value.toString()))
+			.andExpect(content().json("""{"paymentMethodId":"payment-method-42"}"""))
+			.andRespond(
+				withSuccess(
+					"""{"transactionId":"automatic-42","status":"PENDING"}""",
+					MediaType.APPLICATION_JSON,
+				),
+			)
+
+		val started = gateway.start(
+			StartPaymentSessionCommand(
+				sessionId = sessionId,
+				orderId = OrderId.new(),
+				planId = PaymentPlanId.new(),
+				installmentId = InstallmentId.new(),
+				customerId = CustomerId("customer-42"),
+				money = Money.of(BigDecimal("25.00"), "RUB"),
+				paymentMethodId = "payment-method-42",
+			),
+		)
+		assertEquals("automatic-42", started.transactionId)
+		assertNull(started.redirectUrl)
 		server.verify()
 	}
 

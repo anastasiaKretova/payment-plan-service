@@ -23,18 +23,13 @@ class RecordPaymentSessionService(
 		orderRepository.requireByIdForUpdate(orderId)
 
 		val plan = paymentPlanRepository.requireById(planId)
-		if (plan.status != PaymentPlanStatus.SELECTED) {
-			throw DomainConflictException(
-				code = "PAYMENT_PLAN_NOT_SELECTED",
-				message = "The payment plan must be selected before payment can start",
-			)
-		}
-
 		val session = paymentSessionRepository.requireById(sessionId)
-		if (session.installmentId != plan.installments.first().id) {
+		val installment = plan.getInstallment(session.installmentId)
+		val expectedStatus = if (installment.sequenceNumber == 1) PaymentPlanStatus.SELECTED else PaymentPlanStatus.ACTIVE
+		if (plan.status != expectedStatus) {
 			throw DomainConflictException(
-				code = "PAYMENT_SESSION_PLAN_MISMATCH",
-				message = "Payment session does not belong to the selected plan",
+				code = if (installment.sequenceNumber == 1) "PAYMENT_PLAN_NOT_SELECTED" else "PAYMENT_PLAN_NOT_ACTIVE",
+				message = "The payment plan must be $expectedStatus before this payment can start",
 			)
 		}
 

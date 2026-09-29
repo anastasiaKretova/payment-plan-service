@@ -1,6 +1,7 @@
 package dev.kretova.paymentplan.plan.domain
 
 import dev.kretova.paymentplan.order.domain.OrderId
+import java.time.LocalDate
 
 interface PaymentPlanRepository {
 	fun saveAll(plans: List<PaymentPlan>)
@@ -20,6 +21,11 @@ interface PaymentPlanRepository {
 	fun findAllByOrderId(orderId: OrderId): List<PaymentPlan>
 
 	fun getAllByOrderIdWithTarget(orderId: OrderId, targetId: PaymentPlanId): OrderPlansWithTarget
+
+	fun findDueInstallmentIdsForCollection(
+		throughDate: LocalDate,
+		batchSize: Int,
+	): List<InstallmentId>
 }
 
 data class OrderPlansWithTarget(

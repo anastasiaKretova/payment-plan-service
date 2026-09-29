@@ -50,13 +50,14 @@
 - HTTP start has a configurable two-second timeout and one immediate transport retry with the same idempotency key. Background CREATED replay remains only for crash/ambiguous-response recovery; PENDING sessions query status.
 - Callback and recovery share one terminal finalizer. All 48 tests pass after the cursor fairness test.
 - Separate post-5D cleanup complete: JPA adapters own public `get…` not-found errors and internal `require…` invariant errors, while optional `find…` stays nullable. Application services no longer construct lookup errors or repeat null checks; an unnecessary selected-plan search was removed. All 49 tests pass.
-- Current uncommitted step: first-payment success now requires the neighbor's opaque `paymentMethodId` in callback and status lookup, and atomically persists it on the ACTIVE plan. Missing ids reject success; conflicting duplicate ids cannot overwrite the saved reference. All 50 tests pass. Checkout consent and the neighbor's card binding are part of our assumed contract; no mandate id or raw card details are stored. Later automatic collection is still pending: a definite later decline will mark OVERDUE, with a new attempt on the following Moscow date, at most once per installment per date, indefinitely until PAID. The first-payment decline still leaves its installment SCHEDULED.
+- First-payment `paymentMethodId` receipt and atomic persistence passed 50 tests and was committed/pushed as `0ab885e`. Checkout consent and the neighbor's card binding are assumed; no mandate id or raw card data is stored.
+- Bounded later collection at/after 02:00 Moscow, card-reference request, durable PaymentSession claims, next-day OVERDUE retry, and PAID finalization are implemented. A PostgreSQL test covers a decline arriving the day after the attempt and blocks another attempt until the following date. All 52 tests pass. ACTIVE → COMPLETED is deferred as its own step.
 
 ## In progress
-- First-payment `paymentMethodId` receipt and persistence are implemented locally, awaiting review/commit. Next separate step is later scheduled installment collection.
+- Next separate step is plan completion after all installments are PAID.
 
 ## Not started
-- BUILD Phase 5 later scheduled collection/completion
+- BUILD Phase 5 plan completion
 
 ## Next
-Design later scheduled installment collection as its own step.
+Review later scheduled collection, then implement plan completion separately.
