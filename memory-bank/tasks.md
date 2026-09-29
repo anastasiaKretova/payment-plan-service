@@ -34,7 +34,7 @@ Workflow: **VAN → PLAN → CREATIVE → BUILD → REFLECT**
 - [x] A durable one-shot expiry worker processes due NEW Orders in bounded `SKIP LOCKED` batches. Without a CREATED/PENDING first-payment session it expires Order; with one it deletes the task and hands finalization to callback/reconciliation.
 - [x] Bounded indexed recovery of old CREATED/PENDING PaymentSessions is the fallback for crashes, ambiguous create responses, and missing callbacks. No separate task table is used. A `(created_at, id)` cursor advances between batches and wraps at the end, so long-lived PENDING sessions cannot starve later rows. CREATED repeats start with the same idempotency key; PENDING polls the neighbor status.
 - [ ] Plan completes when all its installments are `PAID`: `ACTIVE → COMPLETED`.
-- [ ] **Daily job at 02:00 Europe/Moscow** scans ACTIVE plans for due `SCHEDULED`/`OVERDUE` installments, creates PaymentSessions, and recovers stale CREATED/PENDING sessions. Installments never become PENDING; success changes them to PAID and failure may later make them OVERDUE.
+- [ ] **Daily job at 02:00 Europe/Moscow** scans ACTIVE plans for due `SCHEDULED`/`OVERDUE` installments and creates PaymentSessions using the opaque card reference returned by the neighbor after first-payment success. Installments never become PENDING; success changes SCHEDULED/OVERDUE to PAID. A definite later-payment decline changes SCHEDULED → OVERDUE (or keeps OVERDUE), and the next new attempt waits until the following Moscow date; no more than one new automatic attempt per installment per day. Repeat without a cap until PAID; additional debtor handling is deferred.
 - [x] Generate exactly three immutable DRAFT schedules: 4 × every 14 days, 4 × every 28 days, 6 × every 28 days. The first installment is due on the Moscow order creation date; later dates add the fixed interval. Intervals are fixed days, not calendar months.
 - [x] Contract-first read APIs: order, list of plans (history), plan with installments.
 
@@ -168,11 +168,12 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 
 ### Phase 5 — Activation + expiration + collect + complete
 - [x] `PaymentSessionGateway` port, local stub, HTTP adapter, generated activation endpoint, parent-Order lock, and partial unique SELECTED/ACTIVE index
-- [x] Refactor external state from Installment into one-to-many PaymentSession history with per-session idempotency keys; Installment remains SCHEDULED until success
+- [x] Refactor external state from Installment into one-to-many PaymentSession history with per-session idempotency keys; the first installment remains SCHEDULED through first-payment declines until success
 - [x] Authenticated first-payment callback with atomic/idempotent terminal result finalization
+- [x] Receive opaque `paymentMethodId` from successful first-payment callback or status lookup and persist it on the ACTIVE plan (local, uncommitted)
 - [x] Durable bounded reconciliation fallback for missing callbacks
 - [x] PostgreSQL-backed `order_expiration_tasks`: transactional enqueue, due-time index, bounded one-shot `SKIP LOCKED` worker, and payment-in-progress handoff tests
-- [ ] Daily scan job + PENDING/PAID/OVERDUE
+- [ ] Daily scan job for due SCHEDULED/OVERDUE installments, with PaymentSession attempts and saved card reference; after a later-payment decline mark OVERDUE, retry on the next Moscow date, and continue daily without a cap until PAID; defer additional debtor handling
 - [ ] Mark plan COMPLETED when all installments are PAID
 - [ ] Unique ACTIVE constraint tests
 

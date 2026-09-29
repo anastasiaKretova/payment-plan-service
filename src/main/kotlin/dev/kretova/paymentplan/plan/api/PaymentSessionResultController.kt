@@ -16,6 +16,6 @@ class PaymentSessionResultController(
 	): PaymentSessionResultResponse = recordPaymentSessionResultService.execute(
 		token = xPaymentCallbackToken,
 		transactionId = paymentSessionResultRequest.transactionId,
-		result = paymentSessionResultRequest.status.toDomain(),
+		result = paymentSessionResultRequest.toDomain(),
 	).toApiResponse()
 }

@@ -9,9 +9,21 @@ class PaymentPlan private constructor(
 	val orderId: OrderId,
 	val scheduleType: SchedulePolicy,
 	val status: PaymentPlanStatus,
+	val paymentMethodId: String?,
 	installments: List<Installment>,
 ) {
 	val installments: List<Installment> = installments.toList()
+
+	init {
+		if ((status == PaymentPlanStatus.ACTIVE) != (paymentMethodId != null) ||
+			(paymentMethodId != null && (paymentMethodId.isBlank() || paymentMethodId.length > 255))
+		) {
+			throw DomainValidationException(
+				code = "INVALID_PAYMENT_METHOD_ID",
+				message = "Only an ACTIVE payment plan must have a valid payment method id",
+			)
+		}
+	}
 
 	fun getInstallment(id: InstallmentId): Installment =
 		checkNotNull(installments.firstOrNull { installment -> installment.id == id }) {
@@ -26,10 +38,10 @@ class PaymentPlan private constructor(
 			)
 		}
 
-		return PaymentPlan(id, orderId, scheduleType, PaymentPlanStatus.SELECTED, installments)
+		return PaymentPlan(id, orderId, scheduleType, PaymentPlanStatus.SELECTED, null, installments)
 	}
 
-	fun activateAfterFirstPayment(): PaymentPlan {
+	fun activateAfterFirstPayment(paymentMethodId: String): PaymentPlan {
 		if (status != PaymentPlanStatus.SELECTED) {
 			throw DomainConflictException(
 				code = "PAYMENT_PLAN_NOT_SELECTED",
@@ -40,7 +52,7 @@ class PaymentPlan private constructor(
 		val paidInstallments = installments.mapIndexed { index, installment ->
 			if (index == 0) installment.pay() else installment
 		}
-		return PaymentPlan(id, orderId, scheduleType, PaymentPlanStatus.ACTIVE, paidInstallments)
+		return PaymentPlan(id, orderId, scheduleType, PaymentPlanStatus.ACTIVE, paymentMethodId, paidInstallments)
 	}
 
 	fun reject(): PaymentPlan {
@@ -54,7 +66,7 @@ class PaymentPlan private constructor(
 			)
 		}
 
-		return PaymentPlan(id, orderId, scheduleType, PaymentPlanStatus.REJECTED, installments)
+		return PaymentPlan(id, orderId, scheduleType, PaymentPlanStatus.REJECTED, null, installments)
 	}
 
 	companion object {
@@ -65,7 +77,7 @@ class PaymentPlan private constructor(
 			installments: List<Installment>,
 		): PaymentPlan {
 			validateSchedule(scheduleType, installments)
-			return PaymentPlan(id, orderId, scheduleType, PaymentPlanStatus.DRAFT, installments)
+			return PaymentPlan(id, orderId, scheduleType, PaymentPlanStatus.DRAFT, null, installments)
 		}
 
 		fun restore(
@@ -73,10 +85,11 @@ class PaymentPlan private constructor(
 			orderId: OrderId,
 			scheduleType: SchedulePolicy,
 			status: PaymentPlanStatus,
+			paymentMethodId: String?,
 			installments: List<Installment>,
 		): PaymentPlan {
 			validateSchedule(scheduleType, installments)
-			return PaymentPlan(id, orderId, scheduleType, status, installments)
+			return PaymentPlan(id, orderId, scheduleType, status, paymentMethodId, installments)
 		}
 
 		private fun validateSchedule(scheduleType: SchedulePolicy, installments: List<Installment>) {

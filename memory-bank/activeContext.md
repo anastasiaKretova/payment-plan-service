@@ -1,7 +1,7 @@
 # Active Context
 
 ## Current Focus
-**BUILD Phase 5D is complete**: a minimal indexed PaymentSession recovery process handles stuck CREATED sessions and polls PENDING sessions when callbacks are missing, without a separate reconciliation-task table. Next separate step: later scheduled installment collection.
+**BUILD Phase 5D is complete**: a minimal indexed PaymentSession recovery process handles stuck CREATED sessions and polls PENDING sessions when callbacks are missing, without a separate reconciliation-task table. Next separate step: design later scheduled installment collection with the first-payment card reference.
 
 ## Status
 Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–4 and Phases 5A–5D are complete.
@@ -11,7 +11,7 @@ Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–4 and Phas
 - Locked three fixed-day schedule policies: 4×14 days, 4×28 days, 6×28 days; first installment is due on the purchase/order date.
 - Earlier synchronous activation semantics were superseded by Phase 5A: the chosen plan becomes SELECTED before the neighbor creates an asynchronous first-payment session. Success/failure finalization is a separate background step.
 - Locked two-decimal ISO currencies, Moscow business time, and daily collection at 02:00 Europe/Moscow.
-- Locked safe collection flow: conditional `PENDING` claim, stable idempotency key, call outside DB transaction, and stale-PENDING recovery.
+- Earlier draft wording about claiming an Installment as PENDING was superseded by PaymentSession history: only the session is CREATED/PENDING, while an unpaid installment stays SCHEDULED.
 - Removed cancellation from v1: an ACTIVE plan can only complete in the current scope.
 - Clarified future cancellation: `DRAFT → CANCELLED` may be used for anti-fraud/business rejection, while `ACTIVE → CANCELLED` belongs to a refund/reversal flow. Neither transition is implemented in v1.
 - Kept `PaymentPlanServiceApplication` in the root package for component scanning.
@@ -74,3 +74,5 @@ Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–4 and Phas
 - Background CREATED recovery is still required for process crashes before the HTTP call or after the neighbor accepted it but before the response was stored. It replays the same idempotent command; PENDING recovery uses our defined `GET /payment-sessions/{transactionId}` contract. The creation call and response are synchronous; only payment completion is asynchronous. A repeated creation key returns the original transaction id and redirect without starting a second session.
 - Callback and recovery share `ApplyPaymentSessionResultService`. Per-session recovery failures are logged without aborting the rest of the batch. The cursor fairness test passes with batch size 1; all 48 tests pass after simplification.
 - Post-5D repository cleanup is complete: nullable `find…` supports optional reads; public `get…` raises `DomainNotFoundException` from the JPA adapter; internal `require…` raises an invariant error when an FK-backed row unexpectedly disappears. Application services no longer construct lookup-not-found errors or repeat repository `checkNotNull`; aggregate-owned installment/transaction accessors keep their own invariant checks. A follow-up review moved the internal `sessionId` lookup in `RecordPaymentSessionService` to `requireById` and the public plan/transaction lookup errors into JPA. The duplicate selected-plan search during result finalization was removed. All 49 tests pass.
+- Current uncommitted step: the first successful payment now requires an opaque `paymentMethodId` in both callback and neighbor status lookup; the shared finalizer persists it on the selected plan in the same transaction as ACTIVE/PAID/APPROVED. A duplicate success with a different id conflicts. Checkout consent and the neighbor's card binding are assumed by the contract; we store no raw card data or separate mandate id.
+- Next separate step (not implemented): use the stored `paymentMethodId` for automatic future charges. A definite later decline marks the installment OVERDUE (or keeps it there), and another new automatic attempt is allowed only on the next Moscow date, at most once per date even after a job restart. Continue daily without a cap until PAID; additional debtor handling is deferred. The first-payment decline rule is unchanged: its installment stays SCHEDULED while the plan is SELECTED.

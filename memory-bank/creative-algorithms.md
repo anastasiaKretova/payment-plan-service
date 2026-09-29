@@ -84,15 +84,14 @@ Commands derive actionability from the parent Order: only NEW and unexpired Orde
 
 ## 6. Later scheduled collection
 
-At 02:00 Europe/Moscow:
+This step is not implemented and its failure/overdue policy still needs a separate decision. The agreed prerequisites are:
 
-1. Find a bounded batch of installments belonging to ACTIVE plans where status is SCHEDULED/OVERDUE and `dueDate <= today`.
-2. Claim rows conditionally as PENDING and commit; overlapping workers skip already claimed rows.
-3. For each claimed row, call the neighbor outside a transaction using its stable collection key.
-4. Success: PENDING → PAID, store external result.
-5. Definite failure: PENDING → OVERDUE.
-6. Unknown: keep PENDING for the recovery scheduler.
-7. After every success, if all plan installments are PAID, change ACTIVE → COMPLETED.
+1. Checkout obtains the user's consent to charge the card chosen for the first payment automatically later. The neighbor binds that card and returns an opaque `paymentMethodId` only after first-payment success; callback and status lookup must both expose it so reconciliation can recover a lost callback.
+2. Save that reference on the selected plan when first-payment success makes it ACTIVE. Do not save card number/CVV or a separate mandate id.
+3. At 02:00 Europe/Moscow, find bounded due SCHEDULED or OVERDUE installments on ACTIVE plans. Create one PaymentSession per attempt and send the stored card reference to the neighbor outside the database transaction.
+4. PaymentSession, not Installment, owns CREATED/PENDING/DECLINED/SUCCEEDED attempt state. A definite automatic decline changes SCHEDULED → OVERDUE or leaves an already OVERDUE installment there. A later success changes SCHEDULED/OVERDUE → PAID. An unknown outcome leaves the installment unchanged until reconciliation resolves the session.
+5. After a decline, permit another new session only on the next Moscow date. Check session history so a restarted job cannot make two new automatic attempts on the same day; an unfinished CREATED/PENDING session is recovered with its existing key instead of creating another. Repeat daily without a cap until PAID; additional debtor handling is deferred.
+6. After every later success, if all plan installments are PAID, change ACTIVE → COMPLETED.
 
 ## 7. PENDING recovery
 
@@ -104,7 +103,7 @@ For the first payment, a periodic worker selects a bounded batch of old CREATED/
 - Repeated PENDING or a transient error leaves the session unfinished, so it remains in the partial index for a later check.
 - A terminal result changes session status, automatically removing it from the partial index.
 
-The task table supplies timing and restart safety without adding a redundant activation timestamp to Order or scanning the full installment table.
+The order-expiration task table is separate from payment reconciliation; unfinished PaymentSessions themselves provide durable recovery state.
 
 ## 8. Complete
 

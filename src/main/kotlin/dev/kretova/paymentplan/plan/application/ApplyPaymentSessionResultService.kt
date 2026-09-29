@@ -31,6 +31,12 @@ class ApplyPaymentSessionResultService(
 
 		val targetStatus = result.toSessionStatus()
 		if (session.status == targetStatus) {
+			if (result is PaymentResult.Succeeded && plan.paymentMethodId != result.paymentMethodId) {
+				throw DomainConflictException(
+					code = "PAYMENT_METHOD_ID_CONFLICT",
+					message = "A successful payment session has already been recorded with another payment method id",
+				)
+			}
 			return RecordedPaymentResult(transactionId, session.status)
 		}
 
@@ -43,8 +49,8 @@ class ApplyPaymentSessionResultService(
 		}
 
 		return when (result) {
-			PaymentResult.SUCCEEDED -> finalizeSuccess(order, plans, plan.id, session)
-			PaymentResult.DECLINED -> finalizeDecline(order, session)
+			is PaymentResult.Succeeded -> finalizeSuccess(order, plans, plan.id, session, result.paymentMethodId)
+			PaymentResult.Declined -> finalizeDecline(order, session)
 		}
 	}
 
@@ -53,6 +59,7 @@ class ApplyPaymentSessionResultService(
 		plans: List<PaymentPlan>,
 		selectedPlanId: PaymentPlanId,
 		session: PaymentSession,
+		paymentMethodId: String,
 	): RecordedPaymentResult {
 		if (order.status != OrderStatus.NEW) {
 			throw DomainConflictException(
@@ -63,7 +70,7 @@ class ApplyPaymentSessionResultService(
 
 		val updatedPlans = plans.map { plan ->
 			when {
-				plan.id == selectedPlanId -> plan.activateAfterFirstPayment()
+				plan.id == selectedPlanId -> plan.activateAfterFirstPayment(paymentMethodId)
 				plan.status == PaymentPlanStatus.DRAFT -> plan.reject()
 				else -> plan
 			}
@@ -94,7 +101,7 @@ class ApplyPaymentSessionResultService(
 	}
 
 	private fun PaymentResult.toSessionStatus(): PaymentSessionStatus = when (this) {
-		PaymentResult.SUCCEEDED -> PaymentSessionStatus.SUCCEEDED
-		PaymentResult.DECLINED -> PaymentSessionStatus.DECLINED
+		is PaymentResult.Succeeded -> PaymentSessionStatus.SUCCEEDED
+		PaymentResult.Declined -> PaymentSessionStatus.DECLINED
 	}
 }

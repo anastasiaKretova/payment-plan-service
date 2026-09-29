@@ -321,6 +321,7 @@ components:
 
     PaymentSessionResultRequest:
       type: object
+      description: A successful first payment must include paymentMethodId; a declined payment must omit it.
       required: [transactionId, status]
       properties:
         transactionId:
@@ -328,6 +329,11 @@ components:
           minLength: 1
         status:
           $ref: '#/components/schemas/PaymentSessionResultStatus'
+        paymentMethodId:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Opaque payment-method reference from the payment service, present only on success.
 
     PaymentSessionResultResponse:
       type: object

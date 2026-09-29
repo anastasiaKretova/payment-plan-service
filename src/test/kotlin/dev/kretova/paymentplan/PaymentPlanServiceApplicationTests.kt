@@ -180,10 +180,11 @@ class PaymentPlanServiceApplicationTests {
 		recordPaymentSessionResultService.execute(
 			token = "local-callback-token",
 			transactionId = activation.transactionId,
-			result = PaymentResult.SUCCEEDED,
+			result = PaymentResult.Succeeded("payment-method-integration"),
 		)
 
 		assertEquals(OrderStatus.APPROVED, getOrderService.execute(created.order.id).status)
+		assertEquals("payment-method-integration", paymentPlanRepository.getById(created.plans.first().id).paymentMethodId)
 	}
 
 	@Test

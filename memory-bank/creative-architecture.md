@@ -2,7 +2,7 @@
 
 ## Scope and boundary
 
-`payment-plan-service` owns a checkout Order snapshot, alternative payment schedules, installment obligations, and their statuses. A neighboring payment service owns the actual money movement. This service sends collection commands and stores only the result (`externalPaymentId`, `paidAt`), not a local Payment ledger.
+`payment-plan-service` owns a checkout Order snapshot, alternative payment schedules, installment obligations, and their statuses. A neighboring payment service owns the actual money movement and card details. This service sends collection commands and stores PaymentSession history with neighbor transaction ids; after first-payment success it stores an opaque neighbor-owned card reference for later charges, not a local Payment ledger.
 
 ## Lifecycle
 
@@ -29,7 +29,7 @@
 ### Installment and PaymentSession
 
 - Installment is the obligation/schedule row; PaymentSession is one request/session in the neighboring payment service.
-- One Installment has many sessions. Declines do not move the installment away from SCHEDULED; only a successful session changes it to PAID.
+- One Installment has many sessions. A first-payment decline leaves its installment SCHEDULED while the plan is SELECTED. For later automatic payments on an ACTIVE plan, a definite decline will mark the installment OVERDUE; only a successful session changes SCHEDULED/OVERDUE to PAID.
 - PaymentSession lifecycle: `CREATED → PENDING → SUCCEEDED | DECLINED`. Unknown external outcomes remain PENDING and reuse that session's UUID/idempotency key.
 
 ## Components and packages
@@ -94,8 +94,8 @@ PaymentSessionGateway.start(
 
 - We define the neighbor contract ourselves in v1; it is not an already published external API. The HTTP adapter synchronously calls `POST /payment-sessions`; `Idempotency-Key` is the stable UUID of one local PaymentSession. The response contains `transactionId`, `status: PENDING`, and `redirectUrl`.
 - Repeating `POST` with the same key and request body returns the original creation response with the same transaction id and redirect URL, without creating another session. The creation response remains `PENDING` even if the payment has since completed; the current result comes from the status endpoint. This covers a lost response to the synchronous call or a failure between the external call and local persistence. A new user payment attempt after a definite decline uses a new local session and key.
-- `GET /payment-sessions/{transactionId}` returns the current `status: PENDING | SUCCEEDED | DECLINED`; `PENDING` means there is no terminal result to apply yet.
-- Only `externalTransactionId` is persisted locally. `redirectUrl` is returned to the frontend but is not business state and is not stored.
+- `GET /payment-sessions/{transactionId}` returns the current `status: PENDING | SUCCEEDED | DECLINED`; `PENDING` means there is no terminal result to apply yet. On first-payment success, both callback and status response include the opaque neighbor-owned `paymentMethodId` of the card the user selected after redirect. The shared finalizer requires it, so a lost callback can be recovered by status lookup.
+- At session creation, only `externalTransactionId` is persisted locally; `redirectUrl` is returned to the frontend but is not business state and is not stored. After first-payment success, the selected plan retains the opaque `paymentMethodId` for later automatic charges. Raw card details remain exclusively with the neighbor.
 - v1 includes an HTTP `RestClient` adapter selected with `PAYMENT_SERVICE_MODE=http` and a deterministic local stub used by default.
 
 ## Persistence model
@@ -125,7 +125,7 @@ PaymentSessionGateway.start(
 `id`, `plan_id`, `sequence_number`, `amount NUMERIC(19,2)`, `currency VARCHAR(3)`, `due_date DATE`, `status`
 
 - Unique `(plan_id, sequence)`.
-- Attempt/session state is not stored here. SCHEDULED describes an unpaid obligation; PAID is applied only after a successful attempt.
+- Attempt/session state is not stored here. SCHEDULED describes an unpaid obligation before a definite later-payment refusal; the planned OVERDUE state makes an unpaid declined later installment visible while daily attempts continue. PAID is applied only after a successful attempt.
 - Plans are aggregate roots; installments are not exposed through an independent repository API.
 
 ### `payment_sessions`
@@ -159,7 +159,7 @@ JPA records store amount and currency as ordinary columns and map them to/from d
 - Asynchronous successful-payment finalization must write PAID + APPROVED + ACTIVE + REJECTED atomically.
 - The partial unique SELECTED/ACTIVE index is the final database guard; constraint violations become a domain conflict.
 - A definite failure changes only its PaymentSession to DECLINED; the first installment already remains SCHEDULED and the plan remains SELECTED.
-- An unknown result keeps the PaymentSession PENDING for recovery with the same key; Installment remains SCHEDULED.
+- An unknown result keeps the PaymentSession PENDING for recovery with the same key; Installment keeps its existing SCHEDULED or OVERDUE status.
 - Later collection creates/claims one non-terminal PaymentSession per installment, so overlapping job instances cannot both start collection.
 
 ## Scheduled work
@@ -173,7 +173,7 @@ JPA records store amount and currency as ordinary columns and map them to/from d
 - Recovery path: a partial index on `payment_sessions(created_at, id)` contains only CREATED/PENDING rows. A periodic worker reads a bounded batch older than the configured minimum age, using a `(created_at, id)` keyset cursor that advances after every inspected row and wraps at the end. A long-lived PENDING row or a failed neighbor call cannot monopolize the first batch. The cursor is process-local and resets on restart; session state remains durable in PostgreSQL. Network calls run without an open database transaction. CREATED repeats start with the same session idempotency key; PENDING queries status. Terminal rows automatically leave the partial index.
 - A two-second HTTP timeout plus one immediate same-key retry handles short transport failures. The scheduled CREATED replay is still necessary for process crashes before the first call or after the neighbor accepted it but before the response was recorded. Duplicate background delivery is safe because start is idempotent, status GET is read-only, and result finalization is idempotent.
 
-- Due collection: daily at `02:00`, zone `Europe/Moscow`, for ACTIVE-plan SCHEDULED/OVERDUE rows with `dueDate <= today`.
+- Due collection (future step): daily at `02:00`, zone `Europe/Moscow`, for ACTIVE-plan SCHEDULED/OVERDUE rows with `dueDate <= today`; use the card reference saved after the consented first payment. A definite automatic decline marks the installment OVERDUE, and the next new attempt waits until the next Moscow date; session history enforces at most one new automatic attempt per installment per date. A success marks SCHEDULED/OVERDUE as PAID. Keep trying daily without a cap until PAID; additional debtor handling is outside this step.
 - Order expiry: every minute, claim due rows from `order_expiration_tasks` in bounded batches. Each task is consumed once: expire a still-NEW Order if no first-payment session is CREATED/PENDING; otherwise delete the task and let callback/reconciliation finish the Order. Already terminal Orders simply have their due task removed.
 - PaymentSession recovery: every minute read a bounded indexed batch of CREATED/PENDING sessions older than 30 seconds. Retry CREATED with the same PaymentSession UUID; query PENDING by external transaction id.
 - No internal HTTP endpoint for manually running jobs in v1; tests invoke application use-cases directly.

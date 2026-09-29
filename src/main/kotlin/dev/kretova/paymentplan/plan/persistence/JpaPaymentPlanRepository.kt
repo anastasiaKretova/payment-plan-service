@@ -68,6 +68,7 @@ class JpaPaymentPlanRepository(
 			orderId = OrderId(orderId),
 			scheduleType = scheduleType,
 			status = status,
+			paymentMethodId = paymentMethodId,
 			installments = installments
 				.sortedBy(InstallmentEntity::sequenceNumber)
 				.map(InstallmentEntity::toDomain),

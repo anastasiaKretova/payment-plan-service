@@ -75,8 +75,14 @@ class HttpPaymentSessionGateway private constructor(
 
 			return when (response.status) {
 				"PENDING" -> null
-				"SUCCEEDED" -> PaymentResult.SUCCEEDED
-				"DECLINED" -> PaymentResult.DECLINED
+				"SUCCEEDED" -> {
+					val paymentMethodId = response.paymentMethodId
+					if (paymentMethodId.isNullOrBlank() || paymentMethodId.length > 255) {
+						throw invalidResponse("Successful payment status is missing a valid payment method id")
+					}
+					PaymentResult.Succeeded(paymentMethodId)
+				}
+				"DECLINED" -> PaymentResult.Declined
 				else -> throw invalidResponse("Payment service returned unsupported status ${response.status}")
 			}
 		} catch (exception: RestClientException) {
@@ -163,4 +169,5 @@ private data class PaymentSessionHttpResponse(
 
 private data class PaymentSessionStatusHttpResponse(
 	val status: String,
+	val paymentMethodId: String? = null,
 )

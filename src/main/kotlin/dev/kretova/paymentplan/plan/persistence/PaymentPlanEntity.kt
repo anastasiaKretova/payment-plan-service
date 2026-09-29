@@ -27,6 +27,9 @@ class PaymentPlanEntity(
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false)
 	var status: PaymentPlanStatus,
+
+	@Column(name = "payment_method_id", length = 255)
+	var paymentMethodId: String?,
 ) {
 	companion object {
 		fun from(plan: PaymentPlan): PaymentPlanEntity = PaymentPlanEntity(
@@ -34,6 +37,7 @@ class PaymentPlanEntity(
 			orderId = plan.orderId.value,
 			scheduleType = plan.scheduleType,
 			status = plan.status,
+			paymentMethodId = plan.paymentMethodId,
 		)
 	}
 }

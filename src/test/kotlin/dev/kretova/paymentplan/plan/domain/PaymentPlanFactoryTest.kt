@@ -53,9 +53,10 @@ class PaymentPlanFactoryTest {
 	fun `activates selected plan by paying first installment`() {
 		val selected = factory.createDrafts(order(BigDecimal("100.00"))).first().select()
 
-		val active = selected.activateAfterFirstPayment()
+		val active = selected.activateAfterFirstPayment("payment-method-42")
 
 		assertEquals(PaymentPlanStatus.ACTIVE, active.status)
+		assertEquals("payment-method-42", active.paymentMethodId)
 		assertEquals(InstallmentStatus.PAID, active.installments.first().status)
 		assertTrue(active.installments.drop(1).all { installment -> installment.status == InstallmentStatus.SCHEDULED })
 	}

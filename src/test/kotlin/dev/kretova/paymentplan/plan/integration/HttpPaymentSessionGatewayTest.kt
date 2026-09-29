@@ -1,6 +1,7 @@
 package dev.kretova.paymentplan.plan.integration
 
 import dev.kretova.paymentplan.common.money.Money
+import dev.kretova.paymentplan.common.error.ExternalServiceException
 import dev.kretova.paymentplan.order.domain.CustomerId
 import dev.kretova.paymentplan.order.domain.OrderId
 import dev.kretova.paymentplan.plan.application.StartPaymentSessionCommand
@@ -21,6 +22,7 @@ import java.io.IOException
 import java.math.BigDecimal
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class HttpPaymentSessionGatewayTest {
 	@Test
@@ -71,12 +73,26 @@ class HttpPaymentSessionGatewayTest {
 			.andExpect(method(HttpMethod.GET))
 			.andRespond(
 				withSuccess(
-					"""{"status":"SUCCEEDED"}""",
+					"""{"status":"SUCCEEDED","paymentMethodId":"payment-method-42"}""",
 					MediaType.APPLICATION_JSON,
 				),
 			)
 
-		assertEquals(PaymentResult.SUCCEEDED, gateway.getResult("transaction-42"))
+		assertEquals(PaymentResult.Succeeded("payment-method-42"), gateway.getResult("transaction-42"))
+		server.verify()
+	}
+
+	@Test
+	fun `does not accept success status without payment method id`() {
+		val restClientBuilder = RestClient.builder()
+		val server = MockRestServiceServer.bindTo(restClientBuilder).build()
+		val gateway = HttpPaymentSessionGateway(restClientBuilder, "http://payments.test", startRetries = 1)
+		server.expect(requestTo("http://payments.test/payment-sessions/transaction-42"))
+			.andExpect(method(HttpMethod.GET))
+			.andRespond(withSuccess("""{"status":"SUCCEEDED"}""", MediaType.APPLICATION_JSON))
+
+		val error = assertFailsWith<ExternalServiceException> { gateway.getResult("transaction-42") }
+		assertEquals("INVALID_PAYMENT_SERVICE_RESPONSE", error.code)
 		server.verify()
 	}
 

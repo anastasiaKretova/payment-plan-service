@@ -258,23 +258,53 @@ class PaymentPlanRestApiTests {
 		mockMvc.post("/internal/payment-sessions/result") {
 			header("X-Payment-Callback-Token", "wrong-token")
 			contentType = MediaType.APPLICATION_JSON
-			content = """{"transactionId":"$transactionId","status":"SUCCEEDED"}"""
+			content = """{"transactionId":"$transactionId","status":"SUCCEEDED","paymentMethodId":"payment-method-42"}"""
 		}.andExpect {
 			status { isUnauthorized() }
 			jsonPath("$.code") { value("INVALID_PAYMENT_CALLBACK_TOKEN") }
 		}
 
+		mockMvc.post("/internal/payment-sessions/result") {
+			header("X-Payment-Callback-Token", "local-callback-token")
+			contentType = MediaType.APPLICATION_JSON
+			content = """{"transactionId":"$transactionId","status":"SUCCEEDED"}"""
+		}.andExpect {
+			status { isBadRequest() }
+			jsonPath("$.code") { value("INVALID_PAYMENT_METHOD_ID") }
+		}
+		kotlin.test.assertEquals(
+			"NEW",
+			jdbcTemplate.queryForObject("SELECT status FROM orders WHERE id = ?", String::class.java, created.order.id.value),
+		)
+
 		repeat(2) {
 			mockMvc.post("/internal/payment-sessions/result") {
 				header("X-Payment-Callback-Token", "local-callback-token")
 				contentType = MediaType.APPLICATION_JSON
-				content = """{"transactionId":"$transactionId","status":"SUCCEEDED"}"""
+				content = """{"transactionId":"$transactionId","status":"SUCCEEDED","paymentMethodId":"payment-method-42"}"""
 			}.andExpect {
 				status { isOk() }
 				jsonPath("$.transactionId") { value(transactionId) }
 				jsonPath("$.status") { value("SUCCEEDED") }
 			}
 		}
+
+		mockMvc.post("/internal/payment-sessions/result") {
+			header("X-Payment-Callback-Token", "local-callback-token")
+			contentType = MediaType.APPLICATION_JSON
+			content = """{"transactionId":"$transactionId","status":"SUCCEEDED","paymentMethodId":"another-method"}"""
+		}.andExpect {
+			status { isConflict() }
+			jsonPath("$.code") { value("PAYMENT_METHOD_ID_CONFLICT") }
+		}
+		kotlin.test.assertEquals(
+			"payment-method-42",
+			jdbcTemplate.queryForObject(
+				"SELECT payment_method_id FROM payment_plans WHERE id = ?",
+				String::class.java,
+				selectedPlan.id.value,
+			),
+		)
 
 		mockMvc.get("/orders/${created.order.id.value}")
 			.andExpect {
