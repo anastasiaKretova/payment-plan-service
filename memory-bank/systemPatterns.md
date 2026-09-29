@@ -14,6 +14,7 @@ Kotlin/Spring Boot service with Order and PaymentPlan domain models, PostgreSQL/
 - Drafts already contain a full installment schedule (the offer *is* the schedule).
 - **Customer:** no `customer/` package in v1. `customerId` on **Order** is enough.
 - **Payment sessions:** one Installment has many PaymentSessions (`DECLINED`, `DECLINED`, `SUCCEEDED` is valid). Session UUID is the per-request neighbor idempotency key; external transaction id belongs to the session. This is external-session history, not a local money ledger or full Payment aggregate.
+- **Neighbor contract (defined for v1):** synchronous idempotent `POST /payment-sessions` returns the original creation response for a repeated key; `GET /payment-sessions/{transactionId}` returns current PENDING/SUCCEEDED/DECLINED status. Payment completion itself is asynchronous.
 - **Collection trigger:** automatic **daily scan at 02:00 Europe/Moscow**. It selects due `SCHEDULED`/`OVERDUE` installments on ACTIVE plans and creates a PaymentSession; installment itself never becomes PENDING. A partial unique index permits only one CREATED/PENDING session per installment. The network call is outside the DB transaction and stale sessions reuse their own idempotency keys.
 - Package style: **package-by-feature** under `dev.kretova.paymentplan`, plus a small shared kernel (`common` / money / errors). Outbound **port** for the payment neighbor lives next to `plan/` (interface), adapter later — not a `payment/` domain package. Scheduler lives at the application edge (e.g. `application/` or `plan` infrastructure), not as a domain entity.
 - **Money:** value object in `common/` — amount + ISO 4217 currency code. v1 accepts currencies whose default fraction digits equal 2, requires a positive amount with at most two decimal places, and normalizes it to scale 2 without silently rounding input. Money can represent any positive value from one minor unit, while an Order must be at least `1.00` of its selected currency. Order, installment, and the collect request to the neighbor all use this type.
@@ -24,7 +25,7 @@ Kotlin/Spring Boot service with Order and PaymentPlan domain models, PostgreSQL/
 - **Business time:** installment due dates are `LocalDate` values calculated in `Europe/Moscow`. Operational timestamps are stored as instants; the collector job runs daily at 02:00 Moscow time.
 
 ## Open
-- Decide the neighbor's status-query contract before implementing reconciliation. Callback v1 uses the configured `X-Payment-Callback-Token`; production hardening may replace it with mTLS or a signed payload.
+- Callback v1 uses the configured `X-Payment-Callback-Token`; production hardening may replace it with mTLS or a signed payload.
 - Refunds (`REFUNDED` / `PARTIALLY_REFUNDED`) — **post-v1**.
 
 ## Constraints we care about
@@ -36,5 +37,5 @@ Kotlin/Spring Boot service with Order and PaymentPlan domain models, PostgreSQL/
 - Installments belong to a plan and are not loaded/saved independently in v1.
 - Status transitions should be explicit (enums + small state machine), not scattered booleans.
 - This service owns the schedule and obligation status, not the money ledger.
-- Idempotency: every retry for the same installment reuses the same stable `collectionKey`; store the neighbor's `externalPaymentId` on success.
+- Idempotency: transport retry/recovery of one PaymentSession reuses its UUID as the neighbor key; a new payment attempt after a definite decline creates a new PaymentSession and key. Store the neighbor's transaction id on the session.
 - Do not delete offered plans: history of proposals is a product requirement.

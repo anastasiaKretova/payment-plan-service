@@ -22,4 +22,6 @@ class StubPaymentSessionGateway : PaymentSessionGateway {
 			redirectUrl = URI.create("https://payments.local/checkout/$transactionId"),
 		)
 	}
+
+	override fun getResult(transactionId: String) = null
 }

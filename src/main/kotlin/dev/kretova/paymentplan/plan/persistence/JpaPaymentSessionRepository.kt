@@ -3,10 +3,12 @@ package dev.kretova.paymentplan.plan.persistence
 import dev.kretova.paymentplan.plan.domain.InstallmentId
 import dev.kretova.paymentplan.order.domain.OrderId
 import dev.kretova.paymentplan.plan.domain.PaymentSession
+import dev.kretova.paymentplan.plan.domain.PaymentSessionCursor
 import dev.kretova.paymentplan.plan.domain.PaymentSessionId
 import dev.kretova.paymentplan.plan.domain.PaymentSessionRepository
 import dev.kretova.paymentplan.plan.domain.PaymentSessionStatus
 import org.springframework.stereotype.Repository
+import java.time.Instant
 
 @Repository
 class JpaPaymentSessionRepository(
@@ -33,6 +35,22 @@ class JpaPaymentSessionRepository(
 
 	override fun existsInProgressByOrderId(orderId: OrderId): Boolean =
 		springDataRepository.existsInProgressByOrderId(orderId.value)
+
+	override fun findForReconciliation(
+		createdBefore: Instant,
+		batchSize: Int,
+		after: PaymentSessionCursor?,
+	): List<PaymentSession> =
+		(if (after == null) {
+			springDataRepository.findForReconciliationFromStart(createdBefore, batchSize)
+		} else {
+			springDataRepository.findForReconciliationAfter(
+				createdBefore,
+				after.createdAt,
+				after.id.value,
+				batchSize,
+			)
+		}).map(PaymentSessionEntity::toDomain)
 
 	private companion object {
 		val IN_PROGRESS_STATUSES = setOf(PaymentSessionStatus.CREATED, PaymentSessionStatus.PENDING)

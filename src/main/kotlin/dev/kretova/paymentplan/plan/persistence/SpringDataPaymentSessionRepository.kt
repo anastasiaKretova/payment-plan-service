@@ -4,6 +4,7 @@ import dev.kretova.paymentplan.plan.domain.PaymentSessionStatus
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
+import java.time.Instant
 import java.util.UUID
 
 interface SpringDataPaymentSessionRepository : JpaRepository<PaymentSessionEntity, UUID> {
@@ -28,4 +29,39 @@ interface SpringDataPaymentSessionRepository : JpaRepository<PaymentSessionEntit
 		nativeQuery = true,
 	)
 	fun existsInProgressByOrderId(@Param("orderId") orderId: UUID): Boolean
+
+	@Query(
+		value = """
+			SELECT *
+			FROM payment_sessions
+			WHERE status IN ('CREATED', 'PENDING')
+			  AND created_at <= :createdBefore
+			ORDER BY created_at, id
+			LIMIT :batchSize
+		""",
+		nativeQuery = true,
+	)
+	fun findForReconciliationFromStart(
+		@Param("createdBefore") createdBefore: Instant,
+		@Param("batchSize") batchSize: Int,
+	): List<PaymentSessionEntity>
+
+	@Query(
+		value = """
+			SELECT *
+			FROM payment_sessions
+			WHERE status IN ('CREATED', 'PENDING')
+			  AND created_at <= :createdBefore
+			  AND (created_at, id) > (:afterCreatedAt, :afterId)
+			ORDER BY created_at, id
+			LIMIT :batchSize
+		""",
+		nativeQuery = true,
+	)
+	fun findForReconciliationAfter(
+		@Param("createdBefore") createdBefore: Instant,
+		@Param("afterCreatedAt") afterCreatedAt: Instant,
+		@Param("afterId") afterId: UUID,
+		@Param("batchSize") batchSize: Int,
+	): List<PaymentSessionEntity>
 }

@@ -10,6 +10,9 @@ import dev.kretova.paymentplan.plan.application.GetPaymentPlanService
 import dev.kretova.paymentplan.plan.application.ListOrderPlansService
 import dev.kretova.paymentplan.plan.application.PaymentResult
 import dev.kretova.paymentplan.plan.application.RecordPaymentSessionResultService
+import dev.kretova.paymentplan.plan.application.ReconcilePaymentSessionsService
+import dev.kretova.paymentplan.plan.application.SelectPaymentPlanService
+import dev.kretova.paymentplan.plan.domain.PaymentSessionStatus
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -48,6 +51,12 @@ class PaymentPlanServiceApplicationTests {
 
 	@Autowired
 	private lateinit var recordPaymentSessionResultService: RecordPaymentSessionResultService
+
+	@Autowired
+	private lateinit var selectPaymentPlanService: SelectPaymentPlanService
+
+	@Autowired
+	private lateinit var reconcilePaymentSessionsService: ReconcilePaymentSessionsService
 
 	companion object {
 		@Container
@@ -146,6 +155,73 @@ class PaymentPlanServiceApplicationTests {
 		assertEquals(OrderStatus.APPROVED, getOrderService.execute(created.order.id).status)
 	}
 
+	@Test
+	fun `reconciliation restarts old created session and checks pending session`() {
+		val created = createOrderService.execute(
+			CreateOrderCommand(
+				externalId = "shop-order-reconciliation",
+				customerId = "customer-reconciliation",
+				amount = BigDecimal("100.00"),
+				currency = "RUB",
+			),
+		)
+		val selected = selectPaymentPlanService.execute(created.plans.first().id)
+		makeSessionOldEnoughForReconciliation(selected.session.id.value)
+
+		reconcilePaymentSessionsService.execute(batchSize = 100)
+
+		assertEquals(
+			PaymentSessionStatus.PENDING.name,
+			jdbcTemplate.queryForObject(
+				"SELECT status FROM payment_sessions WHERE id = ?",
+				String::class.java,
+				selected.session.id.value,
+			),
+		)
+
+		reconcilePaymentSessionsService.execute(batchSize = 100)
+
+		assertEquals(
+			PaymentSessionStatus.PENDING.name,
+			jdbcTemplate.queryForObject(
+				"SELECT status FROM payment_sessions WHERE id = ?",
+				String::class.java,
+				selected.session.id.value,
+			),
+		)
+	}
+
+	@Test
+	fun `reconciliation advances past pending sessions when a batch is full`() {
+		val sessionIds = (1..3).map { number ->
+			val created = createOrderService.execute(
+				CreateOrderCommand(
+					externalId = "shop-order-reconciliation-page-$number",
+					customerId = "customer-reconciliation-page-$number",
+					amount = BigDecimal("100.00"),
+					currency = "RUB",
+				),
+			)
+			val selected = selectPaymentPlanService.execute(created.plans.first().id)
+			jdbcTemplate.update(
+				"UPDATE payment_sessions SET created_at = NOW() - INTERVAL '3 hours' WHERE id = ?",
+				selected.session.id.value,
+			)
+			selected.session.id.value
+		}
+
+		repeat(3) { reconcilePaymentSessionsService.execute(batchSize = 1) }
+
+		assertEquals(
+			3,
+			jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM payment_sessions WHERE id IN (?, ?, ?) AND status = 'PENDING'",
+				Int::class.java,
+				*sessionIds.toTypedArray(),
+			),
+		)
+	}
+
 	private fun makeExpirationDue(orderId: java.util.UUID) {
 		jdbcTemplate.update(
 			"UPDATE orders SET created_at = NOW() - INTERVAL '31 minutes' WHERE id = ?",
@@ -165,5 +241,12 @@ class PaymentPlanServiceApplicationTests {
 				orderId,
 			),
 		)
+
+	private fun makeSessionOldEnoughForReconciliation(sessionId: java.util.UUID) {
+		jdbcTemplate.update(
+			"UPDATE payment_sessions SET created_at = NOW() - INTERVAL '1 minute' WHERE id = ?",
+			sessionId,
+		)
+	}
 
 }

@@ -32,7 +32,7 @@ Workflow: **VAN → PLAN → CREATIVE → BUILD → REFLECT**
 - [x] `POST /plans/{planId}/activate` atomically changes the chosen plan `DRAFT → SELECTED`, then creates the first-payment session with the neighboring payment service and returns that transaction/session to the frontend without waiting for payment completion. At most one SELECTED/ACTIVE plan per order.
 - [x] An authenticated external callback applies the first-payment result. Success atomically marks the session SUCCEEDED, installment PAID, Order APPROVED, selected plan ACTIVE, and sibling drafts REJECTED. Decline leaves installment SCHEDULED and plan SELECTED; at or after the deadline it also expires a still-NEW Order.
 - [x] A durable one-shot expiry worker processes due NEW Orders in bounded `SKIP LOCKED` batches. Without a CREATED/PENDING first-payment session it expires Order; with one it deletes the task and hands finalization to callback/reconciliation.
-- [ ] Bounded durable reconciliation of CREATED/PENDING PaymentSessions is the fallback for missing callbacks.
+- [x] Bounded indexed recovery of old CREATED/PENDING PaymentSessions is the fallback for crashes, ambiguous create responses, and missing callbacks. No separate task table is used. A `(created_at, id)` cursor advances between batches and wraps at the end, so long-lived PENDING sessions cannot starve later rows. CREATED repeats start with the same idempotency key; PENDING polls the neighbor status.
 - [ ] Plan completes when all its installments are `PAID`: `ACTIVE → COMPLETED`.
 - [ ] **Daily job at 02:00 Europe/Moscow** scans ACTIVE plans for due `SCHEDULED`/`OVERDUE` installments, creates PaymentSessions, and recovers stale CREATED/PENDING sessions. Installments never become PENDING; success changes them to PAID and failure may later make them OVERDUE.
 - [x] Generate exactly three immutable DRAFT schedules: 4 × every 14 days, 4 × every 28 days, 6 × every 28 days. The first installment is due on the Moscow order creation date; later dates add the fixed interval. Intervals are fixed days, not calendar months.
@@ -170,7 +170,7 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 - [x] `PaymentSessionGateway` port, local stub, HTTP adapter, generated activation endpoint, parent-Order lock, and partial unique SELECTED/ACTIVE index
 - [x] Refactor external state from Installment into one-to-many PaymentSession history with per-session idempotency keys; Installment remains SCHEDULED until success
 - [x] Authenticated first-payment callback with atomic/idempotent terminal result finalization
-- [ ] Durable bounded reconciliation fallback for missing callbacks
+- [x] Durable bounded reconciliation fallback for missing callbacks
 - [x] PostgreSQL-backed `order_expiration_tasks`: transactional enqueue, due-time index, bounded one-shot `SKIP LOCKED` worker, and payment-in-progress handoff tests
 - [ ] Daily scan job + PENDING/PAID/OVERDUE
 - [ ] Mark plan COMPLETED when all installments are PAID
@@ -210,12 +210,12 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 - [x] Requirements verified (from VAN)
 - [x] Components identified
 - [x] Creative phases completed
-- [x] Implementation tested through local BUILD Phase 5C
-- [x] Memory Bank updated through local BUILD Phase 5C
+- [x] Implementation tested through local BUILD Phase 5D
+- [x] Memory Bank updated through local BUILD Phase 5D
 
 ## Current status
 - Phase: BUILD
-- Status: Phases 1–4, Phase 5A, and Phase 5B are committed and pushed. Phase 5C expiry is implemented locally and awaits review. Next: reconciliation as a separate step.
+- Status: Phases 1–4 and Phases 5A–5D are complete. Next: later scheduled collection as a separate step.
 - Blockers: none. The generated Gradle skeleton is healthy.
 
 ## Git workflow

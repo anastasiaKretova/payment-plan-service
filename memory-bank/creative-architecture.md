@@ -73,7 +73,7 @@ dev.kretova.paymentplan
 | GET | `/plans/{planId}` | Full schedule and installment statuses |
 | POST | `/plans/{planId}/activate` | Phase 5: persist plan selection, create the neighbor-owned first-payment session, and return it immediately without waiting for completion |
 
-The activate request does not wait for the payment result. It returns the neighbor-owned transaction/session projection (`transactionId`, initial status, and confirmation URL or equivalent client token). The frontend opens the neighbor's payment-method selection flow; this service does not own or reproduce the list of payment methods. A callback/event consumer, with reconciliation fallback, later applies the result. The merchant polls `GET /plans/{planId}` for the final plan/installment state.
+The activate request synchronously creates a session with the neighbor and returns its transaction/session projection (`transactionId`, initial status, and confirmation URL or equivalent client token). It does not wait for the payment outcome. The frontend opens the neighbor's payment-method selection flow; this service does not own or reproduce the list of payment methods. A callback/event consumer, with reconciliation fallback, later applies the result. The merchant polls `GET /plans/{planId}` for the final plan/installment state.
 
 API errors use a stable body: `code`, `message`, `timestamp`, optional `details`.
 
@@ -92,8 +92,9 @@ PaymentSessionGateway.start(
 ) -> transactionId, PENDING, redirectUrl
 ```
 
-- The HTTP adapter calls `POST /payment-sessions`; `Idempotency-Key` is the stable UUID of one local PaymentSession.
-- The neighbor must return the same session for a repeated key. This covers a lost HTTP response or a failure between the external call and local persistence.
+- We define the neighbor contract ourselves in v1; it is not an already published external API. The HTTP adapter synchronously calls `POST /payment-sessions`; `Idempotency-Key` is the stable UUID of one local PaymentSession. The response contains `transactionId`, `status: PENDING`, and `redirectUrl`.
+- Repeating `POST` with the same key and request body returns the original creation response with the same transaction id and redirect URL, without creating another session. The creation response remains `PENDING` even if the payment has since completed; the current result comes from the status endpoint. This covers a lost response to the synchronous call or a failure between the external call and local persistence. A new user payment attempt after a definite decline uses a new local session and key.
+- `GET /payment-sessions/{transactionId}` returns the current `status: PENDING | SUCCEEDED | DECLINED`; `PENDING` means there is no terminal result to apply yet.
 - Only `externalTransactionId` is persisted locally. `redirectUrl` is returned to the frontend but is not business state and is not stored.
 - v1 includes an HTTP `RestClient` adapter selected with `PAYMENT_SERVICE_MODE=http` and a deterministic local stub used by default.
 
@@ -169,12 +170,12 @@ JPA records store amount and currency as ordinary columns and map them to/from d
 - Success finalization is one short transaction: session PENDING → SUCCEEDED, installment SCHEDULED → PAID, Order NEW → APPROVED, and selected plan SELECTED → ACTIVE while sibling drafts become REJECTED. The expiry worker later consumes any task that has not already handed responsibility to this session.
 - A definite failure always changes the session PENDING → DECLINED. Before the deadline, only the same SELECTED plan may create another session. At or after the deadline, the same transaction also changes a still-NEW Order to EXPIRED.
 - Repeated identical terminal callbacks are idempotent; a different terminal result for an already completed session is a conflict.
-- Recovery path: recording a payment session also creates a durable `payment_reconciliation_tasks(session_id, execute_at)` row. A periodic worker claims a bounded due batch with `FOR UPDATE SKIP LOCKED`, calls the neighbor's status endpoint outside database transactions, then applies results through the same finalization use case as the webhook.
-- Do not use in-memory timers or one thread per transaction. `@Scheduled` only wakes the worker; PostgreSQL owns the durable tasks, so restarts do not lose observations and the installment table does not need a broad status scan or a speculative `startedAt` field.
+- Recovery path: a partial index on `payment_sessions(created_at, id)` contains only CREATED/PENDING rows. A periodic worker reads a bounded batch older than the configured minimum age, using a `(created_at, id)` keyset cursor that advances after every inspected row and wraps at the end. A long-lived PENDING row or a failed neighbor call cannot monopolize the first batch. The cursor is process-local and resets on restart; session state remains durable in PostgreSQL. Network calls run without an open database transaction. CREATED repeats start with the same session idempotency key; PENDING queries status. Terminal rows automatically leave the partial index.
+- A two-second HTTP timeout plus one immediate same-key retry handles short transport failures. The scheduled CREATED replay is still necessary for process crashes before the first call or after the neighbor accepted it but before the response was recorded. Duplicate background delivery is safe because start is idempotent, status GET is read-only, and result finalization is idempotent.
 
 - Due collection: daily at `02:00`, zone `Europe/Moscow`, for ACTIVE-plan SCHEDULED/OVERDUE rows with `dueDate <= today`.
 - Order expiry: every minute, claim due rows from `order_expiration_tasks` in bounded batches. Each task is consumed once: expire a still-NEW Order if no first-payment session is CREATED/PENDING; otherwise delete the task and let callback/reconciliation finish the Order. Already terminal Orders simply have their due task removed.
-- PENDING recovery: every minute, for attempts older than a configurable two-minute lease timeout. Retry/reconcile with the same `collectionKey`.
+- PaymentSession recovery: every minute read a bounded indexed batch of CREATED/PENDING sessions older than 30 seconds. Retry CREATED with the same PaymentSession UUID; query PENDING by external transaction id.
 - No internal HTTP endpoint for manually running jobs in v1; tests invoke application use-cases directly.
 
 ## Configuration defaults
@@ -184,7 +185,10 @@ offerTtl = 30 minutes
 businessZone = Europe/Moscow
 collectionCron = 0 0 2 * * *
 expiryPollInterval = PT1M
-pendingLeaseTimeout = 2 minutes
+reconciliationMinimumAge = 30 seconds
+reconciliationPollInterval = 1 minute
+paymentRequestTimeout = 2 seconds
+paymentStartRetries = 1
 collectionBatchSize = 100
 collectorMode = stub (local), http (non-local)
 ```

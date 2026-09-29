@@ -43,15 +43,18 @@
 - Deadline rule refined: it gates only new PaymentSession creation. An in-progress payment may finish after the deadline; its late success approves Order and its late decline expires Order.
 - Redundant public Order-not-found branches after FK-backed plan lookup were replaced by internal invariant checks; Order now owns the reusable payment-start guard.
 - Full 42-test suite was green for Phase 5B, committed and pushed as `a8a0f1c`.
-- Phase 5C expiry implemented locally: transactional task enqueue, `execute_at` index, bounded `FOR UPDATE SKIP LOCKED` worker, one-shot consumption, and scheduled polling.
+- Phase 5C expiry implemented, committed, and pushed as `dbb8a54`: transactional task enqueue, `execute_at` index, bounded `FOR UPDATE SKIP LOCKED` worker, one-shot consumption, and scheduled polling.
 - The worker expires a due NEW Order only when no first-payment session is CREATED/PENDING. Otherwise it removes the task and payment callback/reconciliation owns completion.
-- Full 44-test suite is green for Phase 5C; changes remain uncommitted pending review.
+- Full 44-test suite was green for committed Phase 5C.
+- Phase 5D reconciliation simplified locally: no separate task table or leases. A partial `(created_at, id)` index contains only CREATED/PENDING sessions, and a bounded scheduled query reads old unfinished sessions directly. A process-local keyset cursor advances between batches and wraps, preventing long-lived rows from starving later sessions.
+- HTTP start has a configurable two-second timeout and one immediate transport retry with the same idempotency key. Background CREATED replay remains only for crash/ambiguous-response recovery; PENDING sessions query status.
+- Callback and recovery share one terminal finalizer. All 48 tests pass after the cursor fairness test.
 
 ## In progress
-- Phase 5C expiry is ready for review. Next separate step is reconciliation for missing callbacks and stuck CREATED/PENDING sessions.
+- Phase 5D reconciliation is complete. Next separate step is later scheduled installment collection.
 
 ## Not started
-- BUILD Phase 5 reconciliation and later scheduled collection/completion
+- BUILD Phase 5 later scheduled collection/completion
 
 ## Next
-Review Phase 5C expiry, then implement durable PaymentSession reconciliation as its own step.
+Design later scheduled installment collection as its own step.

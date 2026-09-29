@@ -4,6 +4,7 @@ import dev.kretova.paymentplan.common.money.Money
 import dev.kretova.paymentplan.order.domain.CustomerId
 import dev.kretova.paymentplan.order.domain.OrderId
 import dev.kretova.paymentplan.plan.application.StartPaymentSessionCommand
+import dev.kretova.paymentplan.plan.application.PaymentResult
 import dev.kretova.paymentplan.plan.domain.InstallmentId
 import dev.kretova.paymentplan.plan.domain.PaymentPlanId
 import dev.kretova.paymentplan.plan.domain.PaymentSessionId
@@ -14,7 +15,9 @@ import org.springframework.test.web.client.match.MockRestRequestMatchers.header
 import org.springframework.test.web.client.match.MockRestRequestMatchers.method
 import org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo
 import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
+import org.springframework.test.web.client.response.MockRestResponseCreators.withException
 import org.springframework.web.client.RestClient
+import java.io.IOException
 import java.math.BigDecimal
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -26,7 +29,7 @@ class HttpPaymentSessionGatewayTest {
 		val sessionId = PaymentSessionId.new()
 		val restClientBuilder = RestClient.builder()
 		val server = MockRestServiceServer.bindTo(restClientBuilder).build()
-		val gateway = HttpPaymentSessionGateway(restClientBuilder, "http://payments.test")
+		val gateway = HttpPaymentSessionGateway(restClientBuilder, "http://payments.test", startRetries = 1)
 		server.expect(requestTo("http://payments.test/payment-sessions"))
 			.andExpect(method(HttpMethod.POST))
 			.andExpect(header("Idempotency-Key", sessionId.value.toString()))
@@ -56,6 +59,67 @@ class HttpPaymentSessionGatewayTest {
 
 		assertEquals("transaction-42", session.transactionId)
 		assertEquals("https://payments.test/checkout/transaction-42", session.redirectUrl.toString())
+		server.verify()
+	}
+
+	@Test
+	fun `reads terminal payment result from neighboring service`() {
+		val restClientBuilder = RestClient.builder()
+		val server = MockRestServiceServer.bindTo(restClientBuilder).build()
+		val gateway = HttpPaymentSessionGateway(restClientBuilder, "http://payments.test", startRetries = 1)
+		server.expect(requestTo("http://payments.test/payment-sessions/transaction-42"))
+			.andExpect(method(HttpMethod.GET))
+			.andRespond(
+				withSuccess(
+					"""{"status":"SUCCEEDED"}""",
+					MediaType.APPLICATION_JSON,
+				),
+			)
+
+		assertEquals(PaymentResult.SUCCEEDED, gateway.getResult("transaction-42"))
+		server.verify()
+	}
+
+	@Test
+	fun `retries payment session start once with the same idempotency key after transport failure`() {
+		val sessionId = PaymentSessionId.new()
+		val restClientBuilder = RestClient.builder()
+		val server = MockRestServiceServer.bindTo(restClientBuilder).build()
+		val gateway = HttpPaymentSessionGateway(restClientBuilder, "http://payments.test", startRetries = 1)
+		repeat(2) {
+			server.expect(requestTo("http://payments.test/payment-sessions"))
+				.andExpect(method(HttpMethod.POST))
+				.andExpect(header("Idempotency-Key", sessionId.value.toString()))
+				.andRespond(
+					if (it == 0) {
+						withException(IOException("response timeout"))
+					} else {
+						withSuccess(
+							"""
+							{
+							  "transactionId": "transaction-retried",
+							  "status": "PENDING",
+							  "redirectUrl": "https://payments.test/checkout/transaction-retried"
+							}
+							""".trimIndent(),
+							MediaType.APPLICATION_JSON,
+						)
+					},
+				)
+		}
+
+		val result = gateway.start(
+			StartPaymentSessionCommand(
+				sessionId = sessionId,
+				orderId = OrderId.new(),
+				planId = PaymentPlanId.new(),
+				installmentId = InstallmentId.new(),
+				customerId = CustomerId("customer-retry"),
+				money = Money.of(BigDecimal("25.00"), "RUB"),
+			),
+		)
+
+		assertEquals("transaction-retried", result.transactionId)
 		server.verify()
 	}
 }

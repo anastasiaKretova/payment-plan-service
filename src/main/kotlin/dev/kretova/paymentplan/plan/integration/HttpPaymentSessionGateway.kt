@@ -2,58 +2,83 @@ package dev.kretova.paymentplan.plan.integration
 
 import dev.kretova.paymentplan.common.error.ExternalServiceException
 import dev.kretova.paymentplan.plan.application.PaymentSessionGateway
+import dev.kretova.paymentplan.plan.application.PaymentResult
 import dev.kretova.paymentplan.plan.application.StartPaymentSessionCommand
 import dev.kretova.paymentplan.plan.application.StartedPaymentSession
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
+import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
+import org.springframework.web.client.ResourceAccessException
 import java.math.BigDecimal
 import java.net.URI
+import java.net.http.HttpClient
+import java.time.Duration
 import java.util.UUID
 
 @Component
 @ConditionalOnProperty(prefix = "payment.service", name = ["mode"], havingValue = "http")
-class HttpPaymentSessionGateway(
-	restClientBuilder: RestClient.Builder,
-	@Value("\${payment.service.base-url}") baseUrl: String,
+class HttpPaymentSessionGateway private constructor(
+	private val restClient: RestClient,
+	private val startRetries: Int,
 ) : PaymentSessionGateway {
-	private val restClient = restClientBuilder.baseUrl(baseUrl).build()
+	@Autowired
+	constructor(
+		restClientBuilder: RestClient.Builder,
+		@Value("\${payment.service.base-url}") baseUrl: String,
+		@Value("\${payment.service.request-timeout}") requestTimeout: Duration,
+		@Value("\${payment.service.start-retries}") startRetries: Int,
+	) : this(
+		restClient = restClientBuilder
+			.baseUrl(baseUrl)
+			.requestFactory(createRequestFactory(requestTimeout))
+			.build(),
+		startRetries = startRetries,
+	)
+
+	internal constructor(
+		restClientBuilder: RestClient.Builder,
+		baseUrl: String,
+		startRetries: Int,
+	) : this(restClientBuilder.baseUrl(baseUrl).build(), startRetries)
+
+	init {
+		require(startRetries >= 0) { "Payment session start retries must not be negative" }
+	}
 
 	override fun start(command: StartPaymentSessionCommand): StartedPaymentSession {
+		var retriesUsed = 0
+		while (true) {
+			try {
+				return startOnce(command)
+			} catch (exception: ResourceAccessException) {
+				if (retriesUsed >= startRetries) {
+					throw unavailable(exception)
+				}
+				retriesUsed += 1
+			} catch (exception: RestClientException) {
+				throw unavailable(exception)
+			}
+		}
+	}
+
+	override fun getResult(transactionId: String): PaymentResult? {
 		try {
-			val response = restClient.post()
-				.uri("/payment-sessions")
-				.header("Idempotency-Key", command.sessionId.value.toString())
-				.body(
-					CreatePaymentSessionRequest(
-						orderId = command.orderId.value,
-						planId = command.planId.value,
-						installmentId = command.installmentId.value,
-						customerId = command.customerId.value,
-						amount = command.money.amount,
-						currency = command.money.currencyCode,
-					),
-				)
+			val response = restClient.get()
+				.uri("/payment-sessions/{transactionId}", transactionId)
 				.retrieve()
-				.body(PaymentSessionHttpResponse::class.java)
+				.body(PaymentSessionStatusHttpResponse::class.java)
 				?: throw invalidResponse("Payment service returned an empty response")
 
-			if (response.status != "PENDING") {
-				throw invalidResponse("Payment service returned unsupported status ${response.status}")
+			return when (response.status) {
+				"PENDING" -> null
+				"SUCCEEDED" -> PaymentResult.SUCCEEDED
+				"DECLINED" -> PaymentResult.DECLINED
+				else -> throw invalidResponse("Payment service returned unsupported status ${response.status}")
 			}
-			if (response.transactionId.isBlank()) {
-				throw invalidResponse("Payment service returned an empty transaction id")
-			}
-
-			val redirectUrl = runCatching { URI.create(response.redirectUrl) }
-				.getOrElse { cause -> throw invalidResponse("Payment service returned an invalid redirect URL", cause) }
-			if (!redirectUrl.isAbsolute || redirectUrl.scheme !in setOf("http", "https")) {
-				throw invalidResponse("Payment service returned an invalid redirect URL")
-			}
-
-			return StartedPaymentSession(response.transactionId, redirectUrl)
 		} catch (exception: RestClientException) {
 			throw ExternalServiceException(
 				code = "PAYMENT_SERVICE_UNAVAILABLE",
@@ -68,6 +93,57 @@ class HttpPaymentSessionGateway(
 		message = message,
 		cause = cause,
 	)
+
+	private fun startOnce(command: StartPaymentSessionCommand): StartedPaymentSession {
+		val response = restClient.post()
+			.uri("/payment-sessions")
+			.header("Idempotency-Key", command.sessionId.value.toString())
+			.body(
+				CreatePaymentSessionRequest(
+					orderId = command.orderId.value,
+					planId = command.planId.value,
+					installmentId = command.installmentId.value,
+					customerId = command.customerId.value,
+					amount = command.money.amount,
+					currency = command.money.currencyCode,
+				),
+			)
+			.retrieve()
+			.body(PaymentSessionHttpResponse::class.java)
+			?: throw invalidResponse("Payment service returned an empty response")
+
+		if (response.status != "PENDING") {
+			throw invalidResponse("Payment service returned unsupported status ${response.status}")
+		}
+		if (response.transactionId.isBlank()) {
+			throw invalidResponse("Payment service returned an empty transaction id")
+		}
+
+		val redirectUrl = runCatching { URI.create(response.redirectUrl) }
+			.getOrElse { cause -> throw invalidResponse("Payment service returned an invalid redirect URL", cause) }
+		if (!redirectUrl.isAbsolute || redirectUrl.scheme !in setOf("http", "https")) {
+			throw invalidResponse("Payment service returned an invalid redirect URL")
+		}
+
+		return StartedPaymentSession(response.transactionId, redirectUrl)
+	}
+
+	private fun unavailable(cause: RestClientException) = ExternalServiceException(
+		code = "PAYMENT_SERVICE_UNAVAILABLE",
+		message = "Payment service is unavailable",
+		cause = cause,
+	)
+
+	private companion object {
+		fun createRequestFactory(timeout: Duration): JdkClientHttpRequestFactory {
+			val httpClient = HttpClient.newBuilder()
+				.connectTimeout(timeout)
+				.build()
+			return JdkClientHttpRequestFactory(httpClient).apply {
+				setReadTimeout(timeout)
+			}
+		}
+	}
 }
 
 private data class CreatePaymentSessionRequest(
@@ -83,4 +159,8 @@ private data class PaymentSessionHttpResponse(
 	val transactionId: String,
 	val status: String,
 	val redirectUrl: String,
+)
+
+private data class PaymentSessionStatusHttpResponse(
+	val status: String,
 )

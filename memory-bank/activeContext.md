@@ -1,10 +1,10 @@
 # Active Context
 
 ## Current Focus
-**BUILD Phase 5C is implemented locally**: the durable one-shot Order expiry queue/worker is complete. Next separate step: PaymentSession reconciliation for missing callbacks and stuck CREATED/PENDING sessions.
+**BUILD Phase 5D is complete**: a minimal indexed PaymentSession recovery process handles stuck CREATED sessions and polls PENDING sessions when callbacks are missing, without a separate reconciliation-task table. Next separate step: later scheduled installment collection.
 
 ## Status
-Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–4, Phase 5A, and Phase 5B are committed and pushed. Phase 5C expiry is implemented locally.
+Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–4 and Phases 5A–5D are complete.
 
 ## Latest Changes
 - Wrote implementation plan: 6 phases, tables, REST sketch, Testcontainers, no refunds in v1.
@@ -57,7 +57,7 @@ Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–4, Phase 5
 - Phase 5 activation direction updated: the endpoint only persists `SELECTED`, starts a neighbor-owned payment session, and returns it. Final payment outcomes are applied asynchronously; merchants poll the plan resource. Payment-method selection remains entirely the neighbor's responsibility.
 - Implemented generated `POST /plans/{planId}/activate`: lock the parent Order, enforce NEW/unexpired state before creating a new session, persist `DRAFT → SELECTED`, persist a local PaymentSession before the network call, call the neighbor outside the transaction, and record its transaction on the session. Replaying an already-started session remains valid after the deadline. Installment remains SCHEDULED.
 - Added a partial unique PostgreSQL index for at most one SELECTED/ACTIVE plan per Order. A same-plan retry is idempotent through the first installment id; selecting a sibling conflicts.
-- Added a default local stub plus an HTTP `RestClient` adapter selected with `PAYMENT_SERVICE_MODE=http`; the assumed neighbor endpoint is `POST /payment-sessions` with `Idempotency-Key` equal to the local PaymentSession UUID.
+- Added a default local stub plus an HTTP `RestClient` adapter selected with `PAYMENT_SERVICE_MODE=http`; our defined neighbor endpoint is `POST /payment-sessions` with `Idempotency-Key` equal to the local PaymentSession UUID.
 - Locked background-result direction without implementing it in this step: signed webhook/event is primary, while bounded periodic reconciliation of persisted PENDING transaction ids is the recovery path.
 - Verified all 34 tests for the committed Phase 5A activation and PaymentSession model (`5f6e1b3`).
 - Locked first-payment decline semantics: never return the chosen plan to DRAFT and never mutate the installment away from SCHEDULED. Before the deadline, allow another PaymentSession on the same SELECTED plan; at or after the deadline, a decline also expires a still-NEW Order.
@@ -68,5 +68,8 @@ Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–4, Phase 5
 - Replaced repeated public `ORDER_NOT_FOUND` branches after a plan FK lookup with internal invariant checks and centralized payment-start status/time validation in Order.
 - Callback processing is idempotent for duplicate terminal events and rejects conflicting results. All 42 Phase 5B tests passed before commit.
 - Committed and pushed Phase 5B as `a8a0f1c Add first payment result handling`.
-- Implemented Phase 5C expiry locally: task enqueue with Order creation, indexed due-task lookup, bounded `FOR UPDATE SKIP LOCKED` processing, scheduled polling, conditional NEW → EXPIRED, and one-shot handoff when a first-payment session is CREATED/PENDING.
-- Verified task persistence, normal expiry, one-shot handoff, and successful payment completion after the deadline. All 44 tests pass; Phase 5C remains uncommitted.
+- Implemented and pushed Phase 5C expiry as `dbb8a54 Add durable order expiration worker`; all 44 tests passed.
+- Simplified Phase 5D after review: removed `payment_reconciliation_tasks`, per-task leases, and retry scheduling. A partial `(created_at, id)` index contains only CREATED/PENDING sessions, and a bounded minute worker reads only sessions older than 30 seconds. A process-local keyset cursor advances between batches and wraps at the end, preventing old PENDING sessions from starving later rows; it resets after application restart.
+- HTTP start now has a configurable two-second connect/read timeout and one immediate retry after a transport failure, always with the same PaymentSession UUID/idempotency key.
+- Background CREATED recovery is still required for process crashes before the HTTP call or after the neighbor accepted it but before the response was stored. It replays the same idempotent command; PENDING recovery uses our defined `GET /payment-sessions/{transactionId}` contract. The creation call and response are synchronous; only payment completion is asynchronous. A repeated creation key returns the original transaction id and redirect without starting a second session.
+- Callback and recovery share `ApplyPaymentSessionResultService`. Per-session recovery failures are logged without aborting the rest of the batch. The cursor fairness test passes with batch size 1; all 48 tests pass after simplification.

@@ -61,3 +61,7 @@ CREATE UNIQUE INDEX payment_sessions_one_in_progress_per_installment_idx
 CREATE UNIQUE INDEX payment_sessions_external_transaction_id_unique_idx
     ON payment_sessions (external_transaction_id)
     WHERE external_transaction_id IS NOT NULL;
+
+CREATE INDEX payment_sessions_reconciliation_idx
+    ON payment_sessions (created_at, id)
+    WHERE status IN ('CREATED', 'PENDING');

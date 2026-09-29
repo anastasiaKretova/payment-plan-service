@@ -22,6 +22,8 @@ data class StartedPaymentSession(
 	val redirectUrl: URI,
 )
 
-fun interface PaymentSessionGateway {
+interface PaymentSessionGateway {
 	fun start(command: StartPaymentSessionCommand): StartedPaymentSession
+
+	fun getResult(transactionId: String): PaymentResult?
 }

@@ -68,7 +68,7 @@ The redirect URL is not persisted. Retrying the endpoint requests the same idemp
 
 ### Result finalization (implemented)
 
-- A signed callback/event is the primary result path. A durable PostgreSQL reconciliation task is the fallback when callbacks are missing.
+- A signed callback/event is the primary result path. A bounded indexed scan of unfinished PaymentSessions is the fallback for crashes, ambiguous create responses, and missing callbacks.
 - Both paths call the same conditional finalizer so duplicate and out-of-order results are harmless.
 - Success atomically marks installment #1 PAID, Order APPROVED, selected plan ACTIVE, and siblings REJECTED. Expiry-task deletion remains owned by the expiry worker to keep lock ordering consistent.
 - Definite decline changes the session to DECLINED and leaves installment #1 SCHEDULED and the plan SELECTED. Before expiry, a retry creates a new session. At or after expiry, the same transaction also changes a still-NEW Order to EXPIRED.
@@ -96,12 +96,13 @@ At 02:00 Europe/Moscow:
 
 ## 7. PENDING recovery
 
-For the first payment, recording the session will create a durable reconciliation task with `executeAt`. A periodic worker claims only a bounded due batch, asks the neighbor for each stored transaction status outside a database transaction, and then uses the same result finalizer as the callback.
+For the first payment, a periodic worker selects a bounded batch of old CREATED/PENDING rows through a partial `(created_at, id)` index. It advances a process-local keyset cursor after every inspected row, including failures, and wraps to the beginning after the last row so an old PENDING session cannot block later sessions. The cursor resets on restart; PostgreSQL retains all unfinished sessions. Network calls run without an open database transaction. There is no separate reconciliation-task table.
 
-- Success follows normal success finalization.
-- Definite decline follows the agreed SELECTED-first-payment or ACTIVE-later-payment failure rule.
-- Repeated PENDING moves the task's `executeAt` forward with bounded backoff.
-- A terminal result deletes the reconciliation task.
+- CREATED repeats neighbor session creation with the same local PaymentSession UUID/idempotency key, then records the returned transaction id.
+- PENDING asks the neighbor for its current status using the external transaction id.
+- Success and definite decline follow the same finalization service as the authenticated callback.
+- Repeated PENDING or a transient error leaves the session unfinished, so it remains in the partial index for a later check.
+- A terminal result changes session status, automatically removing it from the partial index.
 
 The task table supplies timing and restart safety without adding a redundant activation timestamp to Order or scanning the full installment table.
 
