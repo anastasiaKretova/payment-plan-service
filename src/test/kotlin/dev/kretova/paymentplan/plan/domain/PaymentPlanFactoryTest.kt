@@ -62,6 +62,22 @@ class PaymentPlanFactoryTest {
 	}
 
 	@Test
+	fun `completes plan only after its last installment is paid`() {
+		var plan = factory.createDrafts(order(BigDecimal("100.00"))).first().select()
+			.activateAfterFirstPayment("payment-method-42")
+
+		plan.installments.drop(1).forEachIndexed { index, installment ->
+			plan = plan.recordLaterPayment(installment.id, succeeded = true)
+			assertEquals(
+				if (index == plan.installments.size - 2) PaymentPlanStatus.COMPLETED else PaymentPlanStatus.ACTIVE,
+				plan.status,
+			)
+		}
+		assertTrue(plan.installments.all { it.status == InstallmentStatus.PAID })
+		assertEquals("payment-method-42", plan.paymentMethodId)
+	}
+
+	@Test
 	fun `rejects unselected draft plan`() {
 		val draft = factory.createDrafts(order(BigDecimal("100.00"))).first()
 

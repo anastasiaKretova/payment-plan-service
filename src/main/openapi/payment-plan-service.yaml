@@ -381,7 +381,7 @@ components:
 
     PaymentPlanStatus:
       type: string
-      enum: [DRAFT, SELECTED, ACTIVE, REJECTED]
+      enum: [DRAFT, SELECTED, ACTIVE, COMPLETED, REJECTED]
 
     InstallmentStatus:
       type: string

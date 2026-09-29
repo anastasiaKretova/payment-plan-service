@@ -119,7 +119,7 @@ PaymentSessionGateway.start(
 
 - Foreign key to orders.
 - Installment count and interval are derived from `schedule_type`; plan creation time is the parent Order time.
-- Implemented states are DRAFT, SELECTED, and ACTIVE. A partial unique index on `order_id` for SELECTED/ACTIVE rows is the database backstop.
+- Implemented states are DRAFT, SELECTED, ACTIVE, COMPLETED, and REJECTED. A partial unique index on `order_id` for SELECTED/ACTIVE/COMPLETED rows is the database backstop.
 
 ### `installments`
 
@@ -156,7 +156,7 @@ JPA records store amount and currency as ordinary columns and map them to/from d
 
 - Never keep a DB transaction open during a network call.
 - Activation selection locks the parent Order. Creating any new PaymentSession requires it to be NEW/unexpired; replaying an already-created session remains valid after the deadline. Selecting a draft changes it to SELECTED before any payment session is created. A second plan cannot be selected while one is SELECTED/ACTIVE.
-- A partial unique index on `payment_plans(order_id)` for SELECTED/ACTIVE rows is the implemented database backstop. DRAFT inserts do not enter this index, so its write/storage cost is bounded to at most one small entry per selected order.
+- A partial unique index on `payment_plans(order_id)` for SELECTED/ACTIVE/COMPLETED rows is the implemented database backstop. DRAFT inserts do not enter this index, so its write/storage cost is bounded to at most one small entry per selected order.
 - Asynchronous successful-payment finalization must write PAID + APPROVED + ACTIVE + REJECTED atomically.
 - The partial unique SELECTED/ACTIVE index is the final database guard; constraint violations become a domain conflict.
 - A definite failure changes only its PaymentSession to DECLINED; the first installment already remains SCHEDULED and the plan remains SELECTED.
@@ -174,7 +174,7 @@ JPA records store amount and currency as ordinary columns and map them to/from d
 - Recovery path: a partial index on `payment_sessions(created_at, id)` contains only CREATED/PENDING rows. A periodic worker reads a bounded batch older than the configured minimum age, using a `(created_at, id)` keyset cursor that advances after every inspected row and wraps at the end. A long-lived PENDING row or a failed neighbor call cannot monopolize the first batch. The cursor is process-local and resets on restart; session state remains durable in PostgreSQL. Network calls run without an open database transaction. CREATED repeats start with the same session idempotency key; PENDING queries status. Terminal rows automatically leave the partial index.
 - A two-second HTTP timeout plus one immediate same-key retry handles short transport failures. The scheduled CREATED replay is still necessary for process crashes before the first call or after the neighbor accepted it but before the response was recorded. Duplicate background delivery is safe because start is idempotent, status GET is read-only, and result finalization is idempotent.
 
-- Due collection (future step): daily at `02:00`, zone `Europe/Moscow`, for ACTIVE-plan SCHEDULED/OVERDUE rows with `dueDate <= today`; use the card reference saved after the consented first payment. A definite automatic decline marks the installment OVERDUE, and the next new attempt waits until the next Moscow date; session history enforces at most one new automatic attempt per installment per date. A success marks SCHEDULED/OVERDUE as PAID. Keep trying daily without a cap until PAID; additional debtor handling is outside this step.
+- Due collection: a minute worker acts at/after `02:00` in `Europe/Moscow` for ACTIVE-plan SCHEDULED/OVERDUE rows with `dueDate <= today`; it uses the card reference saved after the consented first payment. A definite automatic decline marks the installment OVERDUE, and the next new attempt waits until the next Moscow date; session history enforces at most one new automatic attempt per installment per date. A success marks SCHEDULED/OVERDUE as PAID; the final success also marks the plan COMPLETED. Keep trying daily without a cap until PAID; additional debtor handling is deferred.
 - Order expiry: every minute, claim due rows from `order_expiration_tasks` in bounded batches. Each task is consumed once: expire a still-NEW Order if no first-payment session is CREATED/PENDING; otherwise delete the task and let callback/reconciliation finish the Order. Already terminal Orders simply have their due task removed.
 - PaymentSession recovery: every minute read a bounded indexed batch of CREATED/PENDING sessions older than 30 seconds. Retry CREATED with the same PaymentSession UUID; query PENDING by external transaction id.
 - No internal HTTP endpoint for manually running jobs in v1; tests invoke application use-cases directly.

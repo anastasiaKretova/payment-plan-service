@@ -15,12 +15,18 @@ class PaymentPlan private constructor(
 	val installments: List<Installment> = installments.toList()
 
 	init {
-		if ((status == PaymentPlanStatus.ACTIVE) != (paymentMethodId != null) ||
+		if ((status in setOf(PaymentPlanStatus.ACTIVE, PaymentPlanStatus.COMPLETED)) != (paymentMethodId != null) ||
 			(paymentMethodId != null && (paymentMethodId.isBlank() || paymentMethodId.length > 255))
 		) {
 			throw DomainValidationException(
 				code = "INVALID_PAYMENT_METHOD_ID",
-				message = "Only an ACTIVE payment plan must have a valid payment method id",
+				message = "An ACTIVE or COMPLETED payment plan must have a valid payment method id",
+			)
+		}
+		if (status == PaymentPlanStatus.COMPLETED && installments.any { it.status != InstallmentStatus.PAID }) {
+			throw DomainValidationException(
+				code = "INCOMPLETE_PAYMENT_PLAN",
+				message = "A COMPLETED payment plan must have all installments PAID",
 			)
 		}
 	}
@@ -72,7 +78,12 @@ class PaymentPlan private constructor(
 		val updated = installments.map { current ->
 			if (current.id != installmentId) current else if (succeeded) current.pay() else current.markOverdue()
 		}
-		return PaymentPlan(id, orderId, scheduleType, status, paymentMethodId, updated)
+		val updatedStatus = if (updated.all { it.status == InstallmentStatus.PAID }) {
+			PaymentPlanStatus.COMPLETED
+		} else {
+			PaymentPlanStatus.ACTIVE
+		}
+		return PaymentPlan(id, orderId, scheduleType, updatedStatus, paymentMethodId, updated)
 	}
 
 	fun reject(): PaymentPlan {

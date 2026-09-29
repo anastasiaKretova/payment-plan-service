@@ -51,13 +51,14 @@
 - Callback and recovery share one terminal finalizer. All 48 tests pass after the cursor fairness test.
 - Separate post-5D cleanup complete: JPA adapters own public `get…` not-found errors and internal `require…` invariant errors, while optional `find…` stays nullable. Application services no longer construct lookup errors or repeat null checks; an unnecessary selected-plan search was removed. All 49 tests pass.
 - First-payment `paymentMethodId` receipt and atomic persistence passed 50 tests and was committed/pushed as `0ab885e`. Checkout consent and the neighbor's card binding are assumed; no mandate id or raw card data is stored.
-- Bounded later collection at/after 02:00 Moscow, card-reference request, durable PaymentSession claims, next-day OVERDUE retry, and PAID finalization are implemented. A PostgreSQL test covers a decline arriving the day after the attempt and blocks another attempt until the following date. All 52 tests pass. ACTIVE → COMPLETED is deferred as its own step.
+- Bounded later collection at/after 02:00 Moscow, card-reference request, durable PaymentSession claims, next-day OVERDUE retry, and PAID finalization are implemented. A PostgreSQL test covers a decline arriving the day after the attempt and blocks another attempt until the following date. This was committed/pushed as `66e81ad` with 52 passing tests.
+- ACTIVE → COMPLETED on the last successful installment keeps the opaque card reference and extends the existing unique chosen-plan index to COMPLETED. Unit, PostgreSQL, and REST checks cover intermediate ACTIVE and final COMPLETED states; all 54 tests pass.
 
 ## In progress
-- Next separate step is plan completion after all installments are PAID.
+- Phase 5 implementation is complete; Phase 6 hardening is next.
 
 ## Not started
-- BUILD Phase 5 plan completion
+- BUILD Phase 6 hardening
 
 ## Next
-Review later scheduled collection, then implement plan completion separately.
+Verify the existing Actuator DB health endpoint, then document local startup, environment variables, and configured schedule drafts in README.

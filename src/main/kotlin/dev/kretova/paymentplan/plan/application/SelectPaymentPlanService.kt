@@ -50,7 +50,11 @@ class SelectPaymentPlanService(
 			target
 		} else {
 			if (plans.any { plan ->
-					plan.id != planId && plan.status in setOf(PaymentPlanStatus.SELECTED, PaymentPlanStatus.ACTIVE)
+					plan.id != planId && plan.status in setOf(
+						PaymentPlanStatus.SELECTED,
+						PaymentPlanStatus.ACTIVE,
+						PaymentPlanStatus.COMPLETED,
+					)
 				}
 			) {
 				throw DomainConflictException(

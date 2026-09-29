@@ -33,8 +33,8 @@ Workflow: **VAN → PLAN → CREATIVE → BUILD → REFLECT**
 - [x] An authenticated external callback applies the first-payment result. Success atomically marks the session SUCCEEDED, installment PAID, Order APPROVED, selected plan ACTIVE, and sibling drafts REJECTED. Decline leaves installment SCHEDULED and plan SELECTED; at or after the deadline it also expires a still-NEW Order.
 - [x] A durable one-shot expiry worker processes due NEW Orders in bounded `SKIP LOCKED` batches. Without a CREATED/PENDING first-payment session it expires Order; with one it deletes the task and hands finalization to callback/reconciliation.
 - [x] Bounded indexed recovery of old CREATED/PENDING PaymentSessions is the fallback for crashes, ambiguous create responses, and missing callbacks. No separate task table is used. A `(created_at, id)` cursor advances between batches and wraps at the end, so long-lived PENDING sessions cannot starve later rows. CREATED repeats start with the same idempotency key; PENDING polls the neighbor status.
-- [ ] Plan completes when all its installments are `PAID`: `ACTIVE → COMPLETED`.
-- [ ] **Daily job at 02:00 Europe/Moscow** scans ACTIVE plans for due `SCHEDULED`/`OVERDUE` installments and creates PaymentSessions using the opaque card reference returned by the neighbor after first-payment success. Installments never become PENDING; success changes SCHEDULED/OVERDUE to PAID. A definite later-payment decline changes SCHEDULED → OVERDUE (or keeps OVERDUE), and the next new attempt waits until the following Moscow date; no more than one new automatic attempt per installment per day. Repeat without a cap until PAID; additional debtor handling is deferred.
+- [x] Plan completes when all its installments are `PAID`: `ACTIVE → COMPLETED`.
+- [x] **Minute worker from 02:00 Europe/Moscow** scans ACTIVE plans for due `SCHEDULED`/`OVERDUE` installments and creates PaymentSessions using the opaque card reference returned by the neighbor after first-payment success. Installments never become PENDING; success changes SCHEDULED/OVERDUE to PAID. A definite later-payment decline changes SCHEDULED → OVERDUE (or keeps OVERDUE), and the next new attempt waits until the following Moscow date; no more than one new automatic attempt per installment per day. Repeat without a cap until PAID; additional debtor handling is deferred.
 - [x] Generate exactly three immutable DRAFT schedules: 4 × every 14 days, 4 × every 28 days, 6 × every 28 days. The first installment is due on the Moscow order creation date; later dates add the fixed interval. Intervals are fixed days, not calendar months.
 - [x] Contract-first read APIs: order, list of plans (history), plan with installments.
 
@@ -50,7 +50,7 @@ Workflow: **VAN → PLAN → CREATIVE → BUILD → REFLECT**
 - PostgreSQL + Flyway + Spring Data JPA; Testcontainers in tests
 - Domain without Spring; JPA in `persistence`
 - `Money` in `common/` (positive amount + ISO 4217 currency with exactly two fraction digits; reject input with more than two decimal places)
-- Partial unique index: one SELECTED/ACTIVE plan per `order_id`
+- Partial unique index: one SELECTED/ACTIVE/COMPLETED plan per `order_id`
 - Kotlin 2.3.21, Spring Boot 4.1.1, Java 21, existing webmvc/validation/actuator
 
 ## Component Analysis
@@ -110,7 +110,7 @@ dev.kretova.paymentplan
 
 **orders:** `id`, `external_id`, `customer_id`, `amount`, `currency`, `status`, `created_at`. `id` is the service UUID; `external_id` is the shop's order identifier and is not globally unique without a shop/merchant identity. Expiry is derived; approval time, selected/activation plan ids, and speculative optimistic-lock version are not stored.
 
-**payment_plans:** `id`, `order_id`, `status`, `schedule_type`. Count and interval are derived from the schedule type; creation time is derived from Order. A partial unique index permits at most one SELECTED/ACTIVE row per Order.
+**payment_plans:** `id`, `order_id`, `status`, `schedule_type`, `payment_method_id`. Count and interval are derived from the schedule type; creation time is derived from Order. A partial unique index permits at most one SELECTED/ACTIVE/COMPLETED row per Order.
 
 **installments:** `id`, `plan_id`, `sequence_number`, `amount`, `currency`, `due_date`, `status`. Attempt state and external ids do not belong to the obligation row.
 
@@ -174,8 +174,7 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 - [x] Durable bounded reconciliation fallback for missing callbacks
 - [x] PostgreSQL-backed `order_expiration_tasks`: transactional enqueue, due-time index, bounded one-shot `SKIP LOCKED` worker, and payment-in-progress handoff tests
 - [x] Bounded scan at/after 02:00 Moscow for due SCHEDULED/OVERDUE installments; create durable PaymentSession attempts with saved card reference, retry after later-payment decline on the next Moscow date, and continue daily without a cap until PAID
-- [ ] Mark plan COMPLETED when all installments are PAID
-- [ ] Unique ACTIVE constraint tests
+- [x] Mark plan COMPLETED when all installments are PAID; keep COMPLETED in the existing chosen-plan index and cover the transition in unit/PostgreSQL tests
 
 ### Phase 6 — Hardening
 - [ ] Actuator health (db)

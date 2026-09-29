@@ -60,6 +60,7 @@ private fun DomainPaymentPlanStatus.toApiResponse(): PaymentPlanStatus = when (t
 	DomainPaymentPlanStatus.DRAFT -> PaymentPlanStatus.DRAFT
 	DomainPaymentPlanStatus.SELECTED -> PaymentPlanStatus.SELECTED
 	DomainPaymentPlanStatus.ACTIVE -> PaymentPlanStatus.ACTIVE
+	DomainPaymentPlanStatus.COMPLETED -> PaymentPlanStatus.COMPLETED
 	DomainPaymentPlanStatus.REJECTED -> PaymentPlanStatus.REJECTED
 }
 

@@ -23,15 +23,15 @@ CREATE TABLE payment_plans
     id                UUID         PRIMARY KEY,
     order_id          UUID         NOT NULL REFERENCES orders (id),
     schedule_type     VARCHAR(64)  NOT NULL,
-    status            VARCHAR(32)  NOT NULL CHECK (status IN ('DRAFT', 'SELECTED', 'ACTIVE', 'REJECTED')),
+    status            VARCHAR(32)  NOT NULL CHECK (status IN ('DRAFT', 'SELECTED', 'ACTIVE', 'COMPLETED', 'REJECTED')),
     payment_method_id VARCHAR(255),
 
     CONSTRAINT payment_plans_order_schedule_type_unique UNIQUE (order_id, schedule_type)
 );
 
-CREATE UNIQUE INDEX payment_plans_one_selected_or_active_per_order_idx
+CREATE UNIQUE INDEX payment_plans_one_chosen_per_order_idx
     ON payment_plans (order_id)
-    WHERE status IN ('SELECTED', 'ACTIVE');
+    WHERE status IN ('SELECTED', 'ACTIVE', 'COMPLETED');
 
 CREATE TABLE installments
 (

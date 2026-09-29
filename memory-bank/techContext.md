@@ -40,7 +40,7 @@
 - JPA layer uses ordinary amount/currency columns and maps them to domain Money; domain types remain persistence-agnostic.
 - Repository lookup boundary: optional `find…` returns null, public `get…` throws a domain not-found error, and internal `require…` throws for a broken FK-backed invariant; the JPA adapter owns both errors. Aggregate-owned accessors enforce their own non-null invariants without repeating checks in application services.
 - Collector: HTTP RestClient adapter plus configurable local stub; no internal job-trigger HTTP endpoint in v1.
-- Concurrency: parent-Order lock plus unique SELECTED/ACTIVE plan index, one CREATED/PENDING PaymentSession per installment, and no open DB transaction during network calls.
+- Concurrency: parent-Order lock plus unique SELECTED/ACTIVE/COMPLETED plan index, one CREATED/PENDING PaymentSession per installment, and no open DB transaction during network calls.
 - Expiry: public `expiresAt` is derived from `createdAt + 30 minutes`. Phase 5 adds a PostgreSQL-backed `order_expiration_tasks` work queue, inserted with Order creation. Workers claim due tasks once in bounded batches through an `execute_at` index and `FOR UPDATE SKIP LOCKED`; they do not scan Orders. Without a CREATED/PENDING first-payment session the worker expires Order. With one, it deletes the task and transfers finalization to callback/reconciliation; a late decline expires Order and a late success approves it.
 - Existing skeleton: Boot 4.1.1, Kotlin 2.3.21, Java 21, webmvc, validation, actuator
 - Source control: private GitHub repository `https://github.com/anastasiaKretova/payment-plan-service`, default branch `main`

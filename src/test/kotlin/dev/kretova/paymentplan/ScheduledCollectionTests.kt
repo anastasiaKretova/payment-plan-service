@@ -9,16 +9,22 @@ import dev.kretova.paymentplan.plan.application.PaymentResult
 import dev.kretova.paymentplan.plan.application.RecordPaymentSessionResultService
 import dev.kretova.paymentplan.plan.domain.InstallmentStatus
 import dev.kretova.paymentplan.plan.domain.PaymentPlanRepository
+import dev.kretova.paymentplan.plan.domain.PaymentPlanStatus
 import dev.kretova.paymentplan.plan.domain.PaymentSessionRepository
 import dev.kretova.paymentplan.plan.domain.PaymentSessionStatus
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.context.annotation.Primary
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.get
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
@@ -29,6 +35,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 
 @SpringBootTest(properties = ["payment.collection.scheduler-initial-delay=PT1H"])
+@AutoConfigureMockMvc
 @Testcontainers
 @Import(ScheduledCollectionClockConfiguration::class)
 class ScheduledCollectionTests {
@@ -39,12 +46,19 @@ class ScheduledCollectionTests {
 	@Autowired private lateinit var collectDueInstallmentsService: CollectDueInstallmentsService
 	@Autowired private lateinit var paymentPlanRepository: PaymentPlanRepository
 	@Autowired private lateinit var paymentSessionRepository: PaymentSessionRepository
+	@Autowired private lateinit var jdbcTemplate: JdbcTemplate
+	@Autowired private lateinit var mockMvc: MockMvc
 
 	companion object {
 		@Container
 		@ServiceConnection
 		@JvmStatic
 		val postgres = PostgreSQLContainer("postgres:17-alpine")
+	}
+
+	@BeforeEach
+	fun clearPreviousScenario() {
+		jdbcTemplate.execute("TRUNCATE TABLE orders CASCADE")
 	}
 
 	@Test
@@ -90,7 +104,39 @@ class ScheduledCollectionTests {
 			PaymentResult.Succeeded("payment-method-scheduled"),
 		)
 		assertEquals(InstallmentStatus.PAID, paymentPlanRepository.getById(planId).installments[1].status)
+		assertEquals(PaymentPlanStatus.ACTIVE, paymentPlanRepository.getById(planId).status)
 		assertEquals(0, collectDueInstallmentsService.execute(100))
+
+		val laterDueTimes = listOf("2026-10-26T23:00:00Z", "2026-11-09T23:00:00Z")
+		laterDueTimes.forEachIndexed { index, dueTime ->
+			clock.current = Instant.parse(dueTime)
+			assertEquals(1, collectDueInstallmentsService.execute(100))
+			val installmentId = created.plans.first().installments[index + 2].id
+			val attempt = assertNotNull(paymentSessionRepository.findInProgressByInstallmentId(installmentId))
+			recordPaymentSessionResultService.execute(
+				"local-callback-token",
+				attempt.transactionId,
+				PaymentResult.Succeeded("payment-method-scheduled"),
+			)
+			assertEquals(
+				if (index == laterDueTimes.lastIndex) PaymentPlanStatus.COMPLETED else PaymentPlanStatus.ACTIVE,
+				paymentPlanRepository.getById(planId).status,
+			)
+			if (index == laterDueTimes.lastIndex) {
+				recordPaymentSessionResultService.execute(
+					"local-callback-token",
+					attempt.transactionId,
+					PaymentResult.Succeeded("payment-method-scheduled"),
+				)
+				assertEquals(PaymentPlanStatus.COMPLETED, paymentPlanRepository.getById(planId).status)
+			}
+		}
+		assertEquals(0, collectDueInstallmentsService.execute(100))
+		mockMvc.get("/plans/${planId.value}").andExpect {
+			status { isOk() }
+			jsonPath("$.status") { value("COMPLETED") }
+			jsonPath("$.installments[3].status") { value("PAID") }
+		}
 	}
 
 	@Test
