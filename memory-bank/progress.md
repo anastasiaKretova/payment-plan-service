@@ -55,6 +55,7 @@
 - ACTIVE → COMPLETED on the last successful installment keeps the opaque card reference and extends the existing unique chosen-plan index to COMPLETED. Unit, PostgreSQL, and REST checks cover intermediate ACTIVE and final COMPLETED states; all 54 tests pass.
 - Review bug fixed: persist an automatic attempt's Moscow date and enforce one `(installment_id, automatic_attempt_date)` at the database level. V2 backfills existing later-installment sessions and adds the index without changing V1. This closes a race not covered by the due-query history check alone, while leaving first-payment retries unrestricted. PostgreSQL and domain tests added; all 56 tests pass.
 - Review bug fixed: keep reconciliation's `createdBefore` fixed across a scan, then refresh it after the cursor wraps. This prevents new sessions from indefinitely delaying a repeated status check on an old PENDING payment with a lost callback. A PostgreSQL regression test covers continuous arrivals and eventual SUCCEEDED finalization; all 57 tests pass.
+- Review bug fixed: a callback can finish a PaymentSession during a repeated activation's gateway call. Recording the same `transactionId` on that terminal session returns the current ACTIVE plan instead of a 409; it never reverts SUCCEEDED to PENDING. A PostgreSQL race test covers this; all 58 tests pass.
 
 ## In progress
 - Phase 5 implementation is complete; Phase 6 hardening is next.

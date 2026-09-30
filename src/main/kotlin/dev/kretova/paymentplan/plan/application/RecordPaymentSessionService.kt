@@ -8,6 +8,7 @@ import dev.kretova.paymentplan.plan.domain.PaymentPlanRepository
 import dev.kretova.paymentplan.plan.domain.PaymentPlanStatus
 import dev.kretova.paymentplan.plan.domain.PaymentSessionId
 import dev.kretova.paymentplan.plan.domain.PaymentSessionRepository
+import dev.kretova.paymentplan.plan.domain.PaymentSessionStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
@@ -25,6 +26,11 @@ class RecordPaymentSessionService(
 		val plan = paymentPlanRepository.requireById(planId)
 		val session = paymentSessionRepository.requireById(sessionId)
 		val installment = plan.getInstallment(session.installmentId)
+		if (session.externalTransactionId == transactionId &&
+			(session.status == PaymentSessionStatus.SUCCEEDED || session.status == PaymentSessionStatus.DECLINED)
+		) {
+			return plan
+		}
 		val expectedStatus = if (installment.sequenceNumber == 1) PaymentPlanStatus.SELECTED else PaymentPlanStatus.ACTIVE
 		if (plan.status != expectedStatus) {
 			throw DomainConflictException(

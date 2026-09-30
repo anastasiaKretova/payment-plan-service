@@ -70,6 +70,7 @@ The redirect URL is not persisted. Retrying the endpoint requests the same idemp
 
 - A signed callback/event is the primary result path. A bounded indexed scan of unfinished PaymentSessions is the fallback for crashes, ambiguous create responses, and missing callbacks.
 - Both paths call the same conditional finalizer so duplicate and out-of-order results are harmless.
+- If an activation retry receives the neighbor's original creation response after the callback has already finalized that same PaymentSession, recording the matching `transactionId` is a no-op and returns the current plan. The Order lock serializes recording with finalization; an already terminal session must never be changed back to PENDING.
 - Success atomically marks installment #1 PAID, Order APPROVED, selected plan ACTIVE, and siblings REJECTED. Expiry-task deletion remains owned by the expiry worker to keep lock ordering consistent.
 - Definite decline changes the session to DECLINED and leaves installment #1 SCHEDULED and the plan SELECTED. Before expiry, a retry creates a new session. At or after expiry, the same transaction also changes a still-NEW Order to EXPIRED.
 

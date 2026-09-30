@@ -177,6 +177,7 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 - [x] Mark plan COMPLETED when all installments are PAID; keep COMPLETED in the existing chosen-plan index and cover the transition in unit/PostgreSQL tests
 - [x] Fix review bug: guard one automatic PaymentSession per installment per Moscow date with a partial unique database index; keep interactive first-payment retries unrestricted
 - [x] Fix review bug: freeze reconciliation's age cutoff until the keyset cursor wraps, so continuous new sessions cannot starve old PENDING payments
+- [x] Fix review bug: a repeated activation accepts its already-finalized PaymentSession with the same `transactionId` after a concurrent callback
 
 ### Phase 6 — Hardening
 - [ ] Actuator health (db)

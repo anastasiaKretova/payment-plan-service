@@ -12,15 +12,21 @@ import dev.kretova.paymentplan.plan.application.ActivatePaymentPlanService
 import dev.kretova.paymentplan.plan.application.GetPaymentPlanService
 import dev.kretova.paymentplan.plan.application.ListOrderPlansService
 import dev.kretova.paymentplan.plan.application.PaymentResult
+import dev.kretova.paymentplan.plan.application.PaymentSessionGateway
 import dev.kretova.paymentplan.plan.application.RecordPaymentSessionResultService
+import dev.kretova.paymentplan.plan.application.RecordPaymentSessionService
 import dev.kretova.paymentplan.plan.application.ReconcilePaymentSessionsService
 import dev.kretova.paymentplan.plan.application.SelectPaymentPlanService
+import dev.kretova.paymentplan.plan.application.StartPaymentSessionCommand
+import dev.kretova.paymentplan.plan.application.StartedPaymentSession
+import dev.kretova.paymentplan.plan.domain.PaymentPlanStatus
 import dev.kretova.paymentplan.plan.domain.PaymentSessionStatus
 import dev.kretova.paymentplan.plan.domain.PaymentSessionId
 import dev.kretova.paymentplan.plan.domain.PaymentSessionRepository
 import dev.kretova.paymentplan.plan.domain.InstallmentId
 import dev.kretova.paymentplan.plan.domain.PaymentPlanRepository
 import dev.kretova.paymentplan.plan.domain.PaymentPlanId
+import dev.kretova.paymentplan.plan.integration.StubPaymentSessionGateway
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -61,6 +67,9 @@ class PaymentPlanServiceApplicationTests {
 
 	@Autowired
 	private lateinit var recordPaymentSessionResultService: RecordPaymentSessionResultService
+
+	@Autowired
+	private lateinit var recordPaymentSessionService: RecordPaymentSessionService
 
 	@Autowired
 	private lateinit var selectPaymentPlanService: SelectPaymentPlanService
@@ -185,6 +194,42 @@ class PaymentPlanServiceApplicationTests {
 
 		assertEquals(OrderStatus.APPROVED, getOrderService.execute(created.order.id).status)
 		assertEquals("payment-method-integration", paymentPlanRepository.getById(created.plans.first().id).paymentMethodId)
+	}
+
+	@Test
+	fun `successful callback during repeated activation does not fail recording the same session`() {
+		val created = createOrderService.execute(
+			CreateOrderCommand("shop-order-activation-race", "customer-activation-race", BigDecimal("100.00"), "RUB"),
+		)
+		val planId = created.plans.first().id
+		val first = activatePaymentPlanService.execute(planId)
+		val stub = StubPaymentSessionGateway()
+		val gateway = object : PaymentSessionGateway {
+			override fun start(command: StartPaymentSessionCommand): StartedPaymentSession = stub.start(command).also { started ->
+				assertEquals(first.transactionId, started.transactionId)
+				recordPaymentSessionResultService.execute(
+					"local-callback-token",
+					started.transactionId,
+					PaymentResult.Succeeded("payment-method-activation-race"),
+				)
+			}
+
+			override fun getResult(transactionId: String): PaymentResult? = stub.getResult(transactionId)
+		}
+
+		val repeated = ActivatePaymentPlanService(
+			selectPaymentPlanService,
+			recordPaymentSessionService,
+			gateway,
+		).execute(planId)
+
+		assertEquals(first.transactionId, repeated.transactionId)
+		assertEquals(PaymentPlanStatus.ACTIVE, repeated.planStatus)
+		assertEquals(OrderStatus.APPROVED, getOrderService.execute(created.order.id).status)
+		assertEquals(
+			PaymentSessionStatus.SUCCEEDED,
+			paymentSessionRepository.getByExternalTransactionId(first.transactionId).status,
+		)
 	}
 
 	@Test
