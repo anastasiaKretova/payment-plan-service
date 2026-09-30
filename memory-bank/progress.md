@@ -46,7 +46,7 @@
 - Phase 5C expiry implemented, committed, and pushed as `dbb8a54`: transactional task enqueue, `execute_at` index, bounded `FOR UPDATE SKIP LOCKED` worker, one-shot consumption, and scheduled polling.
 - The worker expires a due NEW Order only when no first-payment session is CREATED/PENDING. Otherwise it removes the task and payment callback/reconciliation owns completion.
 - Full 44-test suite was green for committed Phase 5C.
-- Phase 5D reconciliation simplified locally: no separate task table or leases. A partial `(created_at, id)` index contains only CREATED/PENDING sessions, and a bounded scheduled query reads old unfinished sessions directly. A process-local keyset cursor advances between batches and wraps, preventing long-lived rows from starving later sessions.
+- Phase 5D reconciliation simplified locally: no separate task table or leases. A partial `(created_at, id)` index contains only CREATED/PENDING sessions, and a bounded scheduled query reads old unfinished sessions directly. A process-local keyset cursor advances between batches and wraps. A later review fix freezes the age cutoff for each scan so continuous new arrivals cannot prevent wrapping and starve old sessions.
 - HTTP start has a configurable two-second timeout and one immediate transport retry with the same idempotency key. Background CREATED replay remains only for crash/ambiguous-response recovery; PENDING sessions query status.
 - Callback and recovery share one terminal finalizer. All 48 tests pass after the cursor fairness test.
 - Separate post-5D cleanup complete: JPA adapters own public `get…` not-found errors and internal `require…` invariant errors, while optional `find…` stays nullable. Application services no longer construct lookup errors or repeat null checks; an unnecessary selected-plan search was removed. All 49 tests pass.
@@ -54,6 +54,7 @@
 - Bounded later collection at/after 02:00 Moscow, card-reference request, durable PaymentSession claims, next-day OVERDUE retry, and PAID finalization are implemented. A PostgreSQL test covers a decline arriving the day after the attempt and blocks another attempt until the following date. This was committed/pushed as `66e81ad` with 52 passing tests.
 - ACTIVE → COMPLETED on the last successful installment keeps the opaque card reference and extends the existing unique chosen-plan index to COMPLETED. Unit, PostgreSQL, and REST checks cover intermediate ACTIVE and final COMPLETED states; all 54 tests pass.
 - Review bug fixed: persist an automatic attempt's Moscow date and enforce one `(installment_id, automatic_attempt_date)` at the database level. V2 backfills existing later-installment sessions and adds the index without changing V1. This closes a race not covered by the due-query history check alone, while leaving first-payment retries unrestricted. PostgreSQL and domain tests added; all 56 tests pass.
+- Review bug fixed: keep reconciliation's `createdBefore` fixed across a scan, then refresh it after the cursor wraps. This prevents new sessions from indefinitely delaying a repeated status check on an old PENDING payment with a lost callback. A PostgreSQL regression test covers continuous arrivals and eventual SUCCEEDED finalization; all 57 tests pass.
 
 ## In progress
 - Phase 5 implementation is complete; Phase 6 hardening is next.

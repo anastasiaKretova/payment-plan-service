@@ -11,6 +11,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import java.time.Duration
+import java.time.Instant
 
 @Service
 class ReconcilePaymentSessionsService(
@@ -24,19 +25,26 @@ class ReconcilePaymentSessionsService(
 	@Value("\${payment.reconciliation.minimum-age}") private val minimumAge: Duration,
 ) {
 	private var cursor: PaymentSessionCursor? = null
+	private var scanCreatedBefore: Instant? = null
 
 	@Synchronized
 	fun execute(batchSize: Int): Int {
 		require(batchSize > 0) { "Reconciliation batch size must be positive" }
-		val createdBefore = clock.now().minus(minimumAge)
+		val createdBefore = scanCreatedBefore ?: clock.now().minus(minimumAge).also { scanCreatedBefore = it }
 		var sessions = paymentSessionRepository.findForReconciliation(
 			createdBefore = createdBefore,
 			batchSize = batchSize,
 			after = cursor,
 		)
-		if (sessions.isEmpty() && cursor != null) {
+		if (sessions.isEmpty()) {
+			val wrapped = cursor != null
 			cursor = null
-			sessions = paymentSessionRepository.findForReconciliation(createdBefore, batchSize, after = null)
+			scanCreatedBefore = null
+			if (wrapped) {
+				val nextCreatedBefore = clock.now().minus(minimumAge)
+				sessions = paymentSessionRepository.findForReconciliation(nextCreatedBefore, batchSize, after = null)
+				if (sessions.isNotEmpty()) scanCreatedBefore = nextCreatedBefore
+			}
 		}
 		sessions.forEach { session ->
 			cursor = PaymentSessionCursor(session.createdAt, session.id)

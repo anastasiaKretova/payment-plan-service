@@ -95,7 +95,7 @@ The chosen flow is implemented:
 
 ## 7. PENDING recovery
 
-For the first payment, a periodic worker selects a bounded batch of old CREATED/PENDING rows through a partial `(created_at, id)` index. It advances a process-local keyset cursor after every inspected row, including failures, and wraps to the beginning after the last row so an old PENDING session cannot block later sessions. The cursor resets on restart; PostgreSQL retains all unfinished sessions. Network calls run without an open database transaction. There is no separate reconciliation-task table.
+For the first payment, a periodic worker selects a bounded batch of old CREATED/PENDING rows through a partial `(created_at, id)` index. It freezes the `createdBefore` eligibility cutoff for each keyset scan, advances a process-local cursor after every inspected row (including failures), and wraps to the beginning after the last row. Freezing the cutoff makes the scan finite even if new sessions keep arriving, so old PENDING sessions are revisited and later rows are not starved. The next scan refreshes the cutoff. The cursor resets on restart; PostgreSQL retains all unfinished sessions. Network calls run without an open database transaction. There is no separate reconciliation-task table.
 
 - CREATED repeats neighbor session creation with the same local PaymentSession UUID/idempotency key, then records the returned transaction id.
 - PENDING asks the neighbor for its current status using the external transaction id.
