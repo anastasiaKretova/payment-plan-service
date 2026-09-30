@@ -87,6 +87,16 @@ class OrderTest {
 	}
 
 	@Test
+	fun `customer id cannot exceed database limit`() {
+		assertEquals(255, CustomerId("c".repeat(255)).value.length)
+		val error = assertFailsWith<DomainValidationException> {
+			CustomerId("c".repeat(256))
+		}
+
+		assertEquals("INVALID_CUSTOMER_ID", error.code)
+	}
+
+	@Test
 	fun `external order id must not be blank`() {
 		val error = assertFailsWith<DomainValidationException> {
 			ExternalOrderId("  ")

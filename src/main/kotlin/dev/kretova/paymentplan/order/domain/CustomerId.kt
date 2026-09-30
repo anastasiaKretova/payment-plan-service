@@ -11,5 +11,15 @@ value class CustomerId(val value: String) {
 				message = "customerId must not be blank",
 			)
 		}
+		if (value.length > MAX_LENGTH) {
+			throw DomainValidationException(
+				code = "INVALID_CUSTOMER_ID",
+				message = "customerId must be at most $MAX_LENGTH characters",
+			)
+		}
+	}
+
+	companion object {
+		private const val MAX_LENGTH = 255
 	}
 }

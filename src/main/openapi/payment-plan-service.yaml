@@ -207,6 +207,7 @@ components:
         customerId:
           type: string
           minLength: 1
+          maxLength: 255
         money:
           $ref: '#/components/schemas/Money'
 
@@ -249,6 +250,7 @@ components:
           description: Order identifier assigned by the shop
         customerId:
           type: string
+          maxLength: 255
         money:
           $ref: '#/components/schemas/Money'
         status:

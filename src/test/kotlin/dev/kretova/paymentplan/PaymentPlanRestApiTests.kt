@@ -18,6 +18,7 @@ import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
 import java.math.BigDecimal
 import java.util.UUID
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 
@@ -432,6 +433,45 @@ class PaymentPlanRestApiTests {
 			status { isBadRequest() }
 			jsonPath("$.code") { value("VALIDATION_ERROR") }
 		}
+	}
+
+	@Test
+	fun `REST rejects customer id longer than database column`() {
+		val validCustomerId = "c".repeat(255)
+		mockMvc.post("/orders/create") {
+			contentType = MediaType.APPLICATION_JSON
+			content = """
+				{
+				  "externalId": "shop-order-customer-id-255",
+				  "customerId": "$validCustomerId",
+				  "money": {"amount": 100.00, "currency": "RUB"}
+				}
+			""".trimIndent()
+		}.andExpect {
+			status { isCreated() }
+			jsonPath("$.order.customerId") { value(validCustomerId) }
+		}
+
+		mockMvc.post("/orders/create") {
+			contentType = MediaType.APPLICATION_JSON
+			content = """
+				{
+				  "externalId": "shop-order-customer-id-256",
+				  "customerId": "${"c".repeat(256)}",
+				  "money": {"amount": 100.00, "currency": "RUB"}
+				}
+			""".trimIndent()
+		}.andExpect {
+			status { isBadRequest() }
+			jsonPath("$.code") { value("VALIDATION_ERROR") }
+		}
+		assertEquals(
+			0,
+			jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM orders WHERE external_id = 'shop-order-customer-id-256'",
+				Int::class.java,
+			),
+		)
 	}
 
 	@Test

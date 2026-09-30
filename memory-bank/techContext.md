@@ -49,6 +49,7 @@
 - Money construction is the only normalization boundary: accepted values are stored at scale 2 and input with scale above 2 is rejected. No arithmetic API exists until a concrete domain use-case needs it.
 - Money accepts any positive amount from one minor unit. Order creation requires at least `1.00` of the selected two-decimal currency (100 minor units).
 - UUID aggregate ids are Kotlin value classes defined next to their aggregate: OrderId, PaymentPlanId, and InstallmentId. CustomerId is a non-blank external string id beside Order.
+- `CustomerId` is limited to 255 characters in the OpenAPI create contract and domain value object, matching `orders.customer_id VARCHAR(255)`; invalid requests return 400 before persistence.
 - Domain code reads time through `common.time.Clock`; `SystemClock` is the production implementation.
 - Git policy: keep completed changes uncommitted until the user explicitly approves commit/push.
 - Earlier pre-release steps evolved `V1__initial_schema.sql`; it is now left unchanged because it may already have been applied to a local database. New changes use append-only migrations. V2 adds the automatic-attempt date and its unique index.
