@@ -73,7 +73,7 @@ dev.kretova.paymentplan
 | GET | `/plans/{planId}` | Full schedule and installment statuses |
 | POST | `/plans/{planId}/activate` | Phase 5: persist plan selection, create the neighbor-owned first-payment session, and return it immediately without waiting for completion |
 
-The activate request synchronously creates a session with the neighbor and returns its transaction/session projection (`transactionId`, initial status, and confirmation URL or equivalent client token). It does not wait for the payment outcome. The frontend opens the neighbor's payment-method selection flow; this service does not own or reproduce the list of payment methods. A callback/event consumer, with reconciliation fallback, later applies the result. The merchant polls `GET /plans/{planId}` for the final plan/installment state.
+The activate request synchronously creates a session with the neighbor and returns its transaction/session projection (`transactionId`, current local status at recording time, and confirmation URL or equivalent client token). It does not wait for the payment outcome. Usually the local status is PENDING, but a callback may finish a repeated activation before its response is recorded; then the API returns SUCCEEDED or DECLINED. The frontend opens the neighbor's payment-method selection flow only while the returned status is PENDING; this service does not own or reproduce the list of payment methods. A callback/event consumer, with reconciliation fallback, applies the result. The merchant polls `GET /plans/{planId}` for the final plan/installment state.
 
 API errors use a stable body: `code`, `message`, `timestamp`, optional `details`.
 

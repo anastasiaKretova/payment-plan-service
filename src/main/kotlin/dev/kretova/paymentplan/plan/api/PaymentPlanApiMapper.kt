@@ -16,6 +16,7 @@ import dev.kretova.paymentplan.plan.domain.PaymentPlan
 import dev.kretova.paymentplan.plan.domain.SchedulePolicy
 import dev.kretova.paymentplan.plan.domain.InstallmentStatus as DomainInstallmentStatus
 import dev.kretova.paymentplan.plan.domain.PaymentPlanStatus as DomainPaymentPlanStatus
+import dev.kretova.paymentplan.plan.domain.PaymentSessionStatus as DomainPaymentSessionStatus
 
 internal fun PaymentPlan.toApiSummaryResponse(): PaymentPlanSummaryResponse = PaymentPlanSummaryResponse(
 	id = id.value,
@@ -37,10 +38,17 @@ internal fun ActivatedPaymentPlan.toApiResponse(): PaymentPlanActivationResponse
 	planStatus = planStatus.toApiResponse(),
 	payment = PaymentSessionResponse(
 		transactionId = transactionId,
-		status = PaymentSessionStatus.PENDING,
+		status = paymentStatus.toApiResponse(),
 		redirectUrl = redirectUrl,
 	),
 )
+
+private fun DomainPaymentSessionStatus.toApiResponse(): PaymentSessionStatus = when (this) {
+	DomainPaymentSessionStatus.PENDING -> PaymentSessionStatus.PENDING
+	DomainPaymentSessionStatus.SUCCEEDED -> PaymentSessionStatus.SUCCEEDED
+	DomainPaymentSessionStatus.DECLINED -> PaymentSessionStatus.DECLINED
+	DomainPaymentSessionStatus.CREATED -> error("A payment session creation response must be recorded before activation returns")
+}
 
 private fun Installment.toApiResponse(): InstallmentResponse = InstallmentResponse(
 	id = id.value,

@@ -62,7 +62,7 @@ Call `PaymentSessionGateway.start` outside the transaction. The HTTP adapter sen
 1. Lock the parent Order and reload the selected plan and CREATED attempt.
 2. Require the plan still SELECTED and attempt still CREATED.
 3. Persist the returned transaction id and change the session CREATED → PENDING. Installment #1 remains SCHEDULED.
-4. Return `202 Accepted` with plan SELECTED and the neighbor's `transactionId`, PENDING status, and `redirectUrl`.
+4. Return `202 Accepted` with the current plan status, the neighbor's `transactionId` and `redirectUrl`, and the local PaymentSession status observed in the recording transaction. Usually these are SELECTED/PENDING, but a callback can win a repeated-activation race and produce ACTIVE/SUCCEEDED or SELECTED/DECLINED.
 
 The redirect URL is not persisted. Retrying the endpoint requests the same idempotent session from the neighbor and returns its current redirect URL.
 

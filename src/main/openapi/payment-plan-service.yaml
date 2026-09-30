@@ -318,6 +318,7 @@ components:
           type: string
         status:
           $ref: '#/components/schemas/PaymentSessionStatus'
+          description: Local payment session status when the activation response is recorded; it may change asynchronously
         redirectUrl:
           type: string
           format: uri
@@ -392,7 +393,7 @@ components:
 
     PaymentSessionStatus:
       type: string
-      enum: [PENDING]
+      enum: [PENDING, SUCCEEDED, DECLINED]
 
     PaymentSessionResultStatus:
       type: string

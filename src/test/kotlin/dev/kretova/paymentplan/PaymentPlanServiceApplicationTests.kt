@@ -225,6 +225,7 @@ class PaymentPlanServiceApplicationTests {
 
 		assertEquals(first.transactionId, repeated.transactionId)
 		assertEquals(PaymentPlanStatus.ACTIVE, repeated.planStatus)
+		assertEquals(PaymentSessionStatus.SUCCEEDED, repeated.paymentStatus)
 		assertEquals(OrderStatus.APPROVED, getOrderService.execute(created.order.id).status)
 		assertEquals(
 			PaymentSessionStatus.SUCCEEDED,
