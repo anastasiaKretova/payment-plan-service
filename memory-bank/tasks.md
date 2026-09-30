@@ -179,6 +179,7 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 - [x] Fix review bug: freeze reconciliation's age cutoff until the keyset cursor wraps, so continuous new sessions cannot starve old PENDING payments
 - [x] Fix review bug: a repeated activation accepts its already-finalized PaymentSession with the same `transactionId` after a concurrent callback
 - [x] Fix review bug: reject `customerId` longer than the 255-character database column at the generated REST boundary and in the domain
+- [x] Fix review bug: validate Money against `Long.MAX_VALUE` minor units before converting to Long; return 400 instead of a server error for overflowing amounts
 
 ### Phase 6 — Hardening
 - [ ] Actuator health (db)

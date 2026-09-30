@@ -47,7 +47,8 @@
 - Colima compatibility: Gradle tests use its local Docker socket as a fallback only when `DOCKER_HOST` is absent and the socket exists
 - Future-only status semantics: DRAFT may transition to CANCELLED after anti-fraud/business rejection; ACTIVE may transition to CANCELLED only through refund/reversal. v1 implements neither cancellation path.
 - Money construction is the only normalization boundary: accepted values are stored at scale 2 and input with scale above 2 is rejected. No arithmetic API exists until a concrete domain use-case needs it.
-- Money accepts any positive amount from one minor unit. Order creation requires at least `1.00` of the selected two-decimal currency (100 minor units).
+- Money accepts positive amounts from one minor unit up to the Long minor-unit limit. Order creation requires at least `1.00` of the selected two-decimal currency (100 minor units).
+- Money's maximum is `92233720368547758.07` in supported two-decimal currencies, exactly `Long.MAX_VALUE` minor units; larger values are rejected as `AMOUNT_TOO_LARGE` before Long conversion. The OpenAPI amount description documents this bound.
 - UUID aggregate ids are Kotlin value classes defined next to their aggregate: OrderId, PaymentPlanId, and InstallmentId. CustomerId is a non-blank external string id beside Order.
 - `CustomerId` is limited to 255 characters in the OpenAPI create contract and domain value object, matching `orders.customer_id VARCHAR(255)`; invalid requests return 400 before persistence.
 - Domain code reads time through `common.time.Clock`; `SystemClock` is the production implementation.

@@ -416,6 +416,43 @@ class PaymentPlanRestApiTests {
 	}
 
 	@Test
+	fun `REST accepts near-limit amount and rejects minor-unit overflow`() {
+		mockMvc.post("/orders/create") {
+			contentType = MediaType.APPLICATION_JSON
+			content = """
+				{
+				  "externalId": "shop-order-near-limit",
+				  "customerId": "customer-near-limit",
+				  "money": {"amount": 92233720368547758.0, "currency": "RUB"}
+				}
+			""".trimIndent()
+		}.andExpect {
+			status { isCreated() }
+		}
+
+		mockMvc.post("/orders/create") {
+			contentType = MediaType.APPLICATION_JSON
+			content = """
+				{
+				  "externalId": "shop-order-overflow",
+				  "customerId": "customer-overflow",
+				  "money": {"amount": 92233720368547758.08, "currency": "RUB"}
+				}
+			""".trimIndent()
+		}.andExpect {
+			status { isBadRequest() }
+			jsonPath("$.code") { value("AMOUNT_TOO_LARGE") }
+		}
+		assertEquals(
+			0,
+			jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM orders WHERE external_id = 'shop-order-overflow'",
+				Int::class.java,
+			),
+		)
+	}
+
+	@Test
 	fun `REST applies validation generated from OpenAPI schema`() {
 		mockMvc.post("/orders/create") {
 			contentType = MediaType.APPLICATION_JSON

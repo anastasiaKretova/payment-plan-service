@@ -57,6 +57,7 @@
 - Review bug fixed: keep reconciliation's `createdBefore` fixed across a scan, then refresh it after the cursor wraps. This prevents new sessions from indefinitely delaying a repeated status check on an old PENDING payment with a lost callback. A PostgreSQL regression test covers continuous arrivals and eventual SUCCEEDED finalization; all 57 tests pass.
 - Review bug fixed: a callback can finish a PaymentSession during a repeated activation's gateway call. Recording the same `transactionId` on that terminal session returns the current ACTIVE plan instead of a 409; it never reverts SUCCEEDED to PENDING. A PostgreSQL race test covers this; all 58 tests pass.
 - Review bug fixed: cap `customerId` at 255 in the OpenAPI request and domain value object to match PostgreSQL `VARCHAR(255)`. REST returns 400 before persistence for 256 characters; 255 is accepted. Boundary tests added; all 60 tests pass.
+- Review bug fixed: cap Money at `Long.MAX_VALUE` minor units and return 400 `AMOUNT_TOO_LARGE` above it. The reported `92233720368547758.0` is valid; `.07` is the exact maximum and `.08` is the first overflow. REST and unit tests cover the boundary; all 63 tests pass.
 
 ## In progress
 - Phase 5 implementation is complete; Phase 6 hardening is next.

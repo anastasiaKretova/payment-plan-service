@@ -18,6 +18,7 @@ data class Money private constructor(
 
 	companion object {
 		private const val FRACTION_DIGITS = 2
+		private val MAX_AMOUNT = BigDecimal.valueOf(Long.MAX_VALUE, FRACTION_DIGITS)
 
 		fun of(amount: BigDecimal, currencyCode: String): Money {
 			val currency = parseCurrency(currencyCode)
@@ -65,6 +66,13 @@ data class Money private constructor(
 				throw DomainValidationException(
 					code = "INVALID_AMOUNT_SCALE",
 					message = "amount must have at most two fraction digits",
+				)
+			}
+
+			if (amount > MAX_AMOUNT) {
+				throw DomainValidationException(
+					code = "AMOUNT_TOO_LARGE",
+					message = "amount exceeds the supported maximum of $MAX_AMOUNT",
 				)
 			}
 		}

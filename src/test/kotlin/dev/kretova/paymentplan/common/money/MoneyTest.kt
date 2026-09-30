@@ -43,6 +43,21 @@ class MoneyTest {
 	}
 
 	@Test
+	fun `supports the largest amount representable in minor units`() {
+		assertEquals(Long.MAX_VALUE - 7, Money.of(BigDecimal("92233720368547758.0"), "RUB").minorUnits)
+		assertEquals(Long.MAX_VALUE, Money.of(BigDecimal("92233720368547758.07"), "RUB").minorUnits)
+	}
+
+	@Test
+	fun `rejects amount that overflows minor units`() {
+		val error = assertFailsWith<DomainValidationException> {
+			Money.of(BigDecimal("92233720368547758.08"), "RUB")
+		}
+
+		assertEquals("AMOUNT_TOO_LARGE", error.code)
+	}
+
+	@Test
 	fun `rejects currency without two fraction digits`() {
 		val error = assertFailsWith<DomainValidationException> {
 			Money.of(BigDecimal("100"), "JPY")

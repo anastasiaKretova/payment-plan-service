@@ -219,6 +219,7 @@ components:
           type: number
           minimum: 0.01
           multipleOf: 0.01
+          description: Maximum supported amount is 92233720368547758.07 (Long.MAX_VALUE minor units)
           example: 1200.00
         currency:
           type: string
