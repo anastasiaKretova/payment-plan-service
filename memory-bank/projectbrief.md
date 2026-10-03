@@ -4,7 +4,7 @@
 A home educational Kotlin service (`payment-plan-service`) that models a simplified BNPL flow: a customer buys now, the service builds a payment schedule, and then tracks whether each installment is paid on time.
 
 ## Goal of the current phase
-BUILD Phases 1–5 are complete. Phase 6 hardening is next; the review bug allowing two automatic payment sessions for one installment on the same Moscow date is fixed.
+BUILD Phases 1–6 are implemented. Phase 6 adds verified database health and an English usage/configuration README; the user approved its commit and push.
 
 The initial schema is in `V1__initial_schema.sql`. New schema changes use append-only Flyway migrations; `V2__automatic_attempt_date.sql` backfills existing automatic sessions and adds a uniqueness guard.
 

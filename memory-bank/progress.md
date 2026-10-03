@@ -60,11 +60,13 @@
 - Review bug fixed: cap Money at `Long.MAX_VALUE` minor units and return 400 `AMOUNT_TOO_LARGE` above it. The reported `92233720368547758.0` is valid; `.07` is the exact maximum and `.08` is the first overflow. REST and unit tests cover the boundary; all 63 tests pass.
 - Review bug fixed: activation response uses the actual PaymentSession status returned with the plan from the Order-locked recording transaction instead of always PENDING. OpenAPI enum includes SUCCEEDED and DECLINED; two MockMvc/PostgreSQL callback-race tests cover both. All 65 tests pass.
 
+- Phase 6 complete locally: explicit DB health component exposure without connection details; isolated PostgreSQL UP/DOWN test verifies 200/503. Targeted `DatabaseHealthTests` run passed (1 test). English README covers Compose/IDE startup, env defaults, fixed schedule policies and stub callback walkthrough. Version-scope section removed at the user's request.
+
 ## In progress
-- Phase 5 implementation is complete; Phase 6 hardening is next.
+- No implementation step in progress. The user approved the Phase 6 commit and push.
 
 ## Not started
-- BUILD Phase 6 hardening
+- Future functionality outside v1 (refunds, cancellation, debtor handling); no implementation authorized yet.
 
 ## Next
-Verify the existing Actuator DB health endpoint, then document local startup, environment variables, and configured schedule drafts in README.
+All six planned BUILD phases are implemented. Agree on the next scope before adding functionality.

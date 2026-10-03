@@ -1,12 +1,13 @@
 # Active Context
 
 ## Current Focus
-**BUILD Phase 5D is complete**: a minimal indexed PaymentSession recovery process handles stuck CREATED sessions and polls PENDING sessions when callbacks are missing, without a separate reconciliation-task table. Next separate step: design later scheduled installment collection with the first-payment card reference.
+**BUILD Phase 6 is complete**: Actuator explicitly exposes health with DB component status but no connection details. A dedicated PostgreSQL integration test verifies HTTP 200/UP and 503/DOWN. English README documents startup, environment, fixed draft policies and manual stub callbacks. The user approved commit/push.
 
 ## Status
-Level 3. PLAN and CREATIVE complete. BUILD is in progress; Phases 1–4 and Phases 5A–5D are complete.
+Level 3. PLAN and CREATIVE complete. BUILD Phases 1–6 are implemented; Phase 6 commit/push is approved.
 
 ## Latest Changes
+- Phase 6: added explicit Actuator health exposure and component visibility with details hidden. `DatabaseHealthTests` verifies a dedicated test database's healthy and unavailable states; targeted Gradle run passed (1 test). Added English README with Compose/IDE startup, configuration defaults, fixed-day schedules, stub callback examples and migration precautions. Per user request, removed the version-scope section. No commit/push performed for this phase.
 - Wrote implementation plan: 6 phases, tables, REST sketch, Testcontainers, no refunds in v1.
 - Locked three fixed-day schedule policies: 4×14 days, 4×28 days, 6×28 days; first installment is due on the purchase/order date.
 - Earlier synchronous activation semantics were superseded by Phase 5A: the chosen plan becomes SELECTED before the neighbor creates an asynchronous first-payment session. Success/failure finalization is a separate background step.

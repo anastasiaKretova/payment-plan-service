@@ -183,8 +183,8 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 - [x] Fix review bug: return actual PaymentSession status in activation response after a concurrent callback, with PENDING/SUCCEEDED/DECLINED in OpenAPI
 
 ### Phase 6 — Hardening
-- [ ] Actuator health (db)
-- [ ] README: compose, env, how drafts are configured
+- [x] Actuator health (db): explicit exposure, component states without connection details, PostgreSQL UP/DOWN integration test
+- [x] English README: compose, env, how drafts are configured and stub callback walkthrough; no version-scope section
 
 ## Testing strategy
 - Unit: Money, split/rounding, Order expiry, status transitions (activate success/failure, later collection, completion)
@@ -198,12 +198,12 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 | Double collect / lost response | One non-terminal PaymentSession per installment; stable per-session idempotency key; stale-session recovery |
 | Money vs JPA | Store `NUMERIC` + `VARCHAR(3)`; mapper at persistence boundary |
 | One SELECTED/ACTIVE | Parent-Order pessimistic lock plus partial unique index in Flyway |
-| Neighbor absent locally | Stub collector (success/fail by config) |
+| Neighbor absent locally | Stub session gateway; simulate terminal results through authenticated callbacks |
 | Rounding last installment | Round regular payments up in integer minor units; make the last payment equal or smaller; test sum = order amount |
 | Boot 4 / Flyway artifact names | Verified in Phase 1: use `spring-boot-starter-flyway` plus `flyway-database-postgresql` |
 
 ## Documentation plan
-- [ ] README: run Postgres, env vars, neighbor stub
+- [x] README: run Postgres, env vars, neighbor stub
 - [x] Status machines documented in `systemPatterns.md` and CREATIVE documents
 - [x] OpenAPI document is the public contract and the source for generated server types
 
@@ -216,12 +216,12 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 - [x] Requirements verified (from VAN)
 - [x] Components identified
 - [x] Creative phases completed
-- [x] Implementation tested through local BUILD Phase 5D
-- [x] Memory Bank updated through local BUILD Phase 5D
+- [x] Implementation tested through local BUILD Phase 6 (targeted DB health integration test)
+- [x] Memory Bank updated through local BUILD Phase 6
 
 ## Current status
 - Phase: BUILD
-- Status: Phases 1–4 and Phases 5A–5D and the separate repository-lookup cleanup are complete. Next: later scheduled collection as a separate step.
+- Status: Phases 1–6 are implemented. Phase 6 is tested locally; the user approved its commit and push.
 - Blockers: none. The generated Gradle skeleton is healthy.
 
 ## Git workflow
