@@ -11,6 +11,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.http.converter.HttpMessageNotReadableException
 import org.springframework.web.bind.MethodArgumentNotValidException
+import org.springframework.web.bind.MissingRequestHeaderException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
@@ -39,6 +40,14 @@ class ApiExceptionHandler(
 	@ExceptionHandler(UnauthorizedException::class)
 	fun handleUnauthorized(exception: UnauthorizedException): ResponseEntity<ApiErrorResponse> =
 		response(HttpStatus.UNAUTHORIZED, exception.code, exception.message.orEmpty())
+
+	@ExceptionHandler(MissingRequestHeaderException::class)
+	fun handleMissingHeader(exception: MissingRequestHeaderException): ResponseEntity<ApiErrorResponse> {
+		if (exception.headerName.equals("X-Payment-Callback-Token", ignoreCase = true)) {
+			return handleUnauthorized(UnauthorizedException.invalidPaymentCallbackToken())
+		}
+		return response(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Missing required header: ${exception.headerName}")
+	}
 
 	@ExceptionHandler(MethodArgumentNotValidException::class)
 	fun handleBeanValidation(exception: MethodArgumentNotValidException): ResponseEntity<ApiErrorResponse> {

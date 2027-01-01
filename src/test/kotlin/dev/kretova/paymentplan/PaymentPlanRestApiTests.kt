@@ -473,6 +473,58 @@ class PaymentPlanRestApiTests {
 	}
 
 	@Test
+	fun `REST rejects a NUL in either order identifier before persistence`() {
+		val invalid = "id\\u0000test"
+		for ((externalId, customerId) in listOf(invalid to "customer", "shop" to invalid)) {
+			mockMvc.post("/orders/create") {
+				contentType = MediaType.APPLICATION_JSON
+				content = """
+					{"externalId":"$externalId","customerId":"$customerId","money":{"amount":100,"currency":"RUB"}}
+				""".trimIndent()
+			}.andExpect {
+				status { isBadRequest() }
+				jsonPath("$.code") { value("VALIDATION_ERROR") }
+				jsonPath("$.message") { isNotEmpty() }
+			}
+		}
+	}
+
+	@Test
+	fun `missing empty and incorrect callback tokens return the same unauthorized error`() {
+		for (token in listOf(null, "", "wrong-token")) {
+			mockMvc.post("/internal/payment-sessions/result") {
+				if (token != null) header("X-Payment-Callback-Token", token)
+				contentType = MediaType.APPLICATION_JSON
+				content = """{"transactionId":"tx-42","status":"DECLINED"}"""
+			}.andExpect {
+				status { isUnauthorized() }
+				jsonPath("$.code") { value("INVALID_PAYMENT_CALLBACK_TOKEN") }
+				jsonPath("$.message") { value("Payment callback token is invalid") }
+				jsonPath("$.timestamp") { isNotEmpty() }
+			}
+		}
+	}
+
+	@Test
+	fun `callback rejects invalid identifiers before transaction lookup`() {
+		val tooLong = "x".repeat(256)
+		for (body in listOf(
+			"""{"transactionId":"$tooLong","status":"DECLINED"}""",
+			"""{"transactionId":"tx\u0000id","status":"DECLINED"}""",
+			"""{"transactionId":"tx","status":"SUCCEEDED","paymentMethodId":"card\u0000id"}""",
+		)) {
+			mockMvc.post("/internal/payment-sessions/result") {
+				header("X-Payment-Callback-Token", "local-callback-token")
+				contentType = MediaType.APPLICATION_JSON
+				content = body
+			}.andExpect {
+				status { isBadRequest() }
+				jsonPath("$.code") { value("VALIDATION_ERROR") }
+			}
+		}
+	}
+
+	@Test
 	fun `REST rejects customer id longer than database column`() {
 		val validCustomerId = "c".repeat(255)
 		mockMvc.post("/orders/create") {

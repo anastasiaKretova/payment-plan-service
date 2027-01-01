@@ -3,6 +3,8 @@ package dev.kretova.paymentplan
 import com.jayway.jsonpath.JsonPath
 import com.sun.net.httpserver.HttpServer
 import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalServerPort
@@ -46,29 +48,20 @@ class HttpPaymentModeTests {
 		}
 
 		@JvmStatic
+		@BeforeAll
+		fun startProvider() = provider.start()
+
+		@JvmStatic
 		@AfterAll
 		fun stopProvider() = provider.stop(0)
 	}
 
+	@AfterEach
+	fun clearHandler() = provider.removeContext("/payment-sessions")
+
 	@Test
 	fun `http mode starts and sends the first installment to the configured provider`() {
-		val requests = LinkedBlockingQueue<Pair<String?, String>>()
-		provider.createContext("/payment-sessions") { exchange ->
-			exchange.use {
-				if (it.requestMethod != "POST" || it.requestURI.path != "/payment-sessions") {
-					it.sendResponseHeaders(404, -1)
-					return@use
-				}
-				requests.add(it.requestHeaders.getFirst("Idempotency-Key") to it.requestBody.reader().readText())
-				val response = """
-					{"transactionId":"tx-42","status":"PENDING","redirectUrl":"https://payments.test/checkout/42"}
-				""".trimIndent().toByteArray()
-				it.responseHeaders.set("Content-Type", "application/json")
-				it.sendResponseHeaders(200, response.size.toLong())
-				it.responseBody.write(response)
-			}
-		}
-		provider.start()
+		val requests = respondWithTransactionIds("tx-42")
 
 		HttpClient.newHttpClient().use { client ->
 			val order = client.post("/orders/create", """
@@ -93,6 +86,50 @@ class HttpPaymentModeTests {
 			assertEquals(25.0, sent.read<Number>("$.amount").toDouble())
 			assertEquals("RUB", sent.read<String>("$.currency"))
 		}
+	}
+
+	@Test
+	fun `invalid provider ids return 502 and activation retry reuses the same session`() {
+		val maxId = "t".repeat(255)
+		val requests = respondWithTransactionIds(maxId + "t", "tx\\u0000id", maxId)
+		HttpClient.newHttpClient().use { client ->
+			val order = client.post("/orders/create", """
+				{"externalId":"shop-retry","customerId":"customer-retry","money":{"amount":100.00,"currency":"RUB"}}
+			""".trimIndent())
+			assertEquals(201, order.statusCode(), order.body())
+			val planId = JsonPath.read<String>(order.body(), "$.plans[0].id")
+			repeat(2) {
+				val response = client.post("/plans/$planId/activate")
+				assertEquals(502, response.statusCode(), response.body())
+				assertEquals("INVALID_PAYMENT_SERVICE_RESPONSE", JsonPath.read<String>(response.body(), "$.code"))
+			}
+			val retry = client.post("/plans/$planId/activate")
+			assertEquals(202, retry.statusCode(), retry.body())
+			assertEquals(maxId, JsonPath.read<String>(retry.body(), "$.payment.transactionId"))
+			assertEquals(3, requests.size)
+			assertFalse(requests.map { it.first }.distinct().single().isNullOrBlank())
+		}
+	}
+
+	private fun respondWithTransactionIds(vararg ids: String): LinkedBlockingQueue<Pair<String?, String>> {
+		val requests = LinkedBlockingQueue<Pair<String?, String>>()
+		provider.createContext("/payment-sessions") { exchange ->
+			exchange.use {
+				if (it.requestMethod != "POST" || it.requestURI.path != "/payment-sessions") {
+					it.sendResponseHeaders(404, -1)
+					return@use
+				}
+				val id = ids[requests.size]
+				requests.add(it.requestHeaders.getFirst("Idempotency-Key") to it.requestBody.reader().readText())
+				val response = """
+					{"transactionId":"$id","status":"PENDING","redirectUrl":"https://payments.test/checkout/42"}
+				""".trimIndent().toByteArray()
+				it.responseHeaders.set("Content-Type", "application/json")
+				it.sendResponseHeaders(200, response.size.toLong())
+				it.responseBody.write(response)
+			}
+		}
+		return requests
 	}
 
 	private fun HttpClient.post(path: String, body: String = ""): HttpResponse<String> {

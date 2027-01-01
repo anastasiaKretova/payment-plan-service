@@ -125,14 +125,14 @@ paths:
     post:
       tags: [Internal]
       operationId: recordPaymentSessionResult
-      summary: Apply a terminal first-payment result from the neighboring payment service
+      summary: Apply the final result of a first payment or an automatic installment payment
       parameters:
         - name: X-Payment-Callback-Token
           in: header
           required: true
+          description: A missing, empty or invalid token returns 401.
           schema:
             type: string
-            minLength: 1
       requestBody:
         required: true
         content:
@@ -203,11 +203,13 @@ components:
           type: string
           minLength: 1
           maxLength: 255
+          pattern: '^[^\u0000]+$'
           description: Order identifier assigned by the shop
         customerId:
           type: string
           minLength: 1
           maxLength: 255
+          pattern: '^[^\u0000]+$'
         money:
           $ref: '#/components/schemas/Money'
 
@@ -316,6 +318,8 @@ components:
       properties:
         transactionId:
           type: string
+          minLength: 1
+          maxLength: 255
         status:
           $ref: '#/components/schemas/PaymentSessionStatus'
           description: Local payment session status when the activation response is recorded; it may change asynchronously
@@ -325,18 +329,21 @@ components:
 
     PaymentSessionResultRequest:
       type: object
-      description: A successful first payment must include paymentMethodId; a declined payment must omit it.
+      description: Every successful payment must include paymentMethodId. For automatic payments it must match the method saved at checkout. Declined payments must omit it.
       required: [transactionId, status]
       properties:
         transactionId:
           type: string
           minLength: 1
+          maxLength: 255
+          pattern: '^[^\u0000]+$'
         status:
           $ref: '#/components/schemas/PaymentSessionResultStatus'
         paymentMethodId:
           type: string
           minLength: 1
           maxLength: 255
+          pattern: '^[^\u0000]+$'
           description: Opaque payment-method reference from the payment service, present only on success.
 
     PaymentSessionResultResponse:
@@ -345,6 +352,8 @@ components:
       properties:
         transactionId:
           type: string
+          minLength: 1
+          maxLength: 255
         status:
           $ref: '#/components/schemas/PaymentSessionResultStatus'
 

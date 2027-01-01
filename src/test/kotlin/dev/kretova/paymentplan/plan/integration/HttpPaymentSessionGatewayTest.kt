@@ -67,6 +67,19 @@ class HttpPaymentSessionGatewayTest {
 	}
 
 	@Test
+	fun `rejects NUL in payment method returned during reconciliation`() {
+		val builder = RestClient.builder()
+		val server = MockRestServiceServer.bindTo(builder).build()
+		val gateway = HttpPaymentSessionGateway(builder, "http://payments.test", startRetries = 1)
+		server.expect(requestTo("http://payments.test/payment-sessions/tx"))
+			.andRespond(withSuccess("""{"status":"SUCCEEDED","paymentMethodId":"card\u0000id"}""", MediaType.APPLICATION_JSON))
+
+		val error = assertFailsWith<ExternalServiceException> { gateway.getResult("tx") }
+		assertEquals("INVALID_PAYMENT_SERVICE_RESPONSE", error.code)
+		server.verify()
+	}
+
+	@Test
 	fun `reads terminal payment result from neighboring service`() {
 		val restClientBuilder = RestClient.builder()
 		val server = MockRestServiceServer.bindTo(restClientBuilder).build()

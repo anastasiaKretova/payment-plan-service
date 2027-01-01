@@ -78,7 +78,7 @@ class HttpPaymentSessionGateway private constructor(
 				"PENDING" -> null
 				"SUCCEEDED" -> {
 					val paymentMethodId = response.paymentMethodId
-					if (paymentMethodId.isNullOrBlank() || paymentMethodId.length > 255) {
+					if (paymentMethodId == null || !paymentMethodId.isValidProviderId()) {
 						throw invalidResponse("Successful payment status is missing a valid payment method id")
 					}
 					PaymentResult.Succeeded(paymentMethodId)
@@ -123,8 +123,8 @@ class HttpPaymentSessionGateway private constructor(
 		if (response.status != "PENDING") {
 			throw invalidResponse("Payment service returned unsupported status ${response.status}")
 		}
-		if (response.transactionId.isBlank()) {
-			throw invalidResponse("Payment service returned an empty transaction id")
+		if (!response.transactionId.isValidProviderId()) {
+			throw invalidResponse("Payment service returned an invalid transaction id")
 		}
 
 		val redirectUrl = if (command.paymentMethodId == null) {
@@ -142,6 +142,8 @@ class HttpPaymentSessionGateway private constructor(
 
 		return StartedPaymentSession(response.transactionId, redirectUrl)
 	}
+
+	private fun String.isValidProviderId(): Boolean = isNotBlank() && length <= 255 && '\u0000' !in this
 
 	private fun unavailable(cause: RestClientException) = ExternalServiceException(
 		code = "PAYMENT_SERVICE_UNAVAILABLE",

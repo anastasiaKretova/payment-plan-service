@@ -19,11 +19,8 @@ class RecordPaymentSessionResultService(
 	private fun validateToken(token: String) {
 		val actual = token.toByteArray(StandardCharsets.UTF_8)
 		val expected = expectedToken.toByteArray(StandardCharsets.UTF_8)
-		if (!MessageDigest.isEqual(actual, expected)) {
-			throw UnauthorizedException(
-				code = "INVALID_PAYMENT_CALLBACK_TOKEN",
-				message = "Payment callback token is invalid",
-			)
+		if (token.isBlank() || !MessageDigest.isEqual(actual, expected)) {
+			throw UnauthorizedException.invalidPaymentCallbackToken()
 		}
 	}
 }

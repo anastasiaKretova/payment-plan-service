@@ -70,11 +70,14 @@
 
 - After review, added a test that checks `corePoolSize == 1` on both running Spring schedulers. All three SchedulingTests passed in the targeted run.
 
+- Scheduler isolation pushed as 2a2b52b. Added OpenAPI validation for NUL in customerId, externalId, transactionId and paymentMethodId, plus a 255-character transactionId limit. Invalid input returns 400. Missing, empty and incorrect callback tokens return 401 with INVALID_PAYMENT_CALLBACK_TOKEN. OpenAPI describes both first and automatic payments.
+- The HTTP adapter rejects invalid provider IDs. A local HTTP test with PostgreSQL verified 502 for a 256-character or NUL-containing transactionId and a successful retry at 255 characters with the same idempotency key. All 77 tests passed.
+
 ## In progress
-- None.
+- Discuss recovery of persistent CREATED sessions. No changes to retry or expiry behavior yet.
 
 ## Not started
 - Future functionality outside v1 (refunds, cancellation, debtor handling); no implementation authorized yet.
 
 ## Next
-No further scheduler changes planned.
+Open review decisions include persistent CREATED sessions, order creation idempotency and visibility of the latest declined payment when polling a plan.

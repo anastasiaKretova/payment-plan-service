@@ -1,12 +1,13 @@
 # Active Context
 
 ## Current Focus
-Scheduler isolation is complete. Order expiration has its own thread. Collection and reconciliation share a second thread per application instance. All three scheduling tests passed, including the post-review check of both executor pool sizes.
+Identifier validation and callback error handling are complete. Keep the shared callback for first and automatic payments. All 77 tests passed. The next open question is how to recover a CREATED session when the provider never returns a usable transaction ID.
 
 ## Status
 Level 3. PLAN, CREATIVE and BUILD Phases 1–6 complete. Phase 6 was pushed as 166d652.
 
 ## Latest Changes
+- Scheduler isolation was pushed as 2a2b52b. OpenAPI now documents the existing shared callback for first and automatic payments. Reconciliation remains the fallback for lost callbacks.
 - Consistent plan reads were pushed as 8be141f. Scheduler isolation keeps all existing intervals and batch sizes.
 - The HTTP mode startup fix was pushed as 18f37c7. The subsequent JPA refactor changes no schema or API. PaymentPlanReadTests reproduces the former SELECTED/PAID response by committing a callback on a separate connection after the first SELECT.
 - Phase 6: added explicit Actuator health exposure and component visibility with details hidden. `DatabaseHealthTests` verifies a dedicated test database's healthy and unavailable states; targeted Gradle run passed (1 test). Added English README with Compose/IDE startup, configuration defaults, fixed-day schedules, stub callback examples and migration precautions. Per user request, removed the version-scope section. No commit/push performed for this phase.
