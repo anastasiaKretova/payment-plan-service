@@ -1,12 +1,13 @@
 # Active Context
 
 ## Current Focus
-Identifier validation and callback error handling are complete. Keep the shared callback for first and automatic payments. All 77 tests passed. The next open question is how to recover a CREATED session when the provider never returns a usable transaction ID.
+Manual first-payment retries and expiration concurrency tests are complete. Only PENDING defers expiry. All 89 tests passed on the local run. Keep SystemClock for now and revisit clock skew before a multi-host rollout. Next topic is order creation idempotency.
 
 ## Status
 Level 3. PLAN, CREATIVE and BUILD Phases 1–6 complete. Phase 6 was pushed as 166d652.
 
 ## Latest Changes
+- Identifier validation and callback handling were pushed as 0386fe0. V3 restores missing expiry tasks and narrows the reconciliation index to PENDING and automatic CREATED sessions.
 - Scheduler isolation was pushed as 2a2b52b. OpenAPI now documents the existing shared callback for first and automatic payments. Reconciliation remains the fallback for lost callbacks.
 - Consistent plan reads were pushed as 8be141f. Scheduler isolation keeps all existing intervals and batch sizes.
 - The HTTP mode startup fix was pushed as 18f37c7. The subsequent JPA refactor changes no schema or API. PaymentPlanReadTests reproduces the former SELECTED/PAID response by committing a callback on a separate connection after the first SELECT.

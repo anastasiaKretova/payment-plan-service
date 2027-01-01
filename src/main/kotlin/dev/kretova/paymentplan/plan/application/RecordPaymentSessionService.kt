@@ -1,6 +1,7 @@
 package dev.kretova.paymentplan.plan.application
 
 import dev.kretova.paymentplan.common.error.DomainConflictException
+import dev.kretova.paymentplan.common.time.Clock
 import dev.kretova.paymentplan.order.domain.OrderRepository
 import dev.kretova.paymentplan.plan.domain.PaymentPlan
 import dev.kretova.paymentplan.plan.domain.PaymentPlanId
@@ -23,15 +24,20 @@ class RecordPaymentSessionService(
 	private val orderRepository: OrderRepository,
 	private val paymentPlanRepository: PaymentPlanRepository,
 	private val paymentSessionRepository: PaymentSessionRepository,
+	private val clock: Clock,
 ) {
 	@Transactional
 	fun execute(planId: PaymentPlanId, sessionId: PaymentSessionId, transactionId: String): RecordedPaymentSessionStart {
 		val orderId = paymentPlanRepository.getOrderIdByPlanId(planId)
-		orderRepository.requireByIdForUpdate(orderId)
+		val order = orderRepository.requireByIdForUpdate(orderId)
 
 		val plan = paymentPlanRepository.requireById(planId)
 		val session = paymentSessionRepository.requireById(sessionId)
 		val installment = plan.getInstallment(session.installmentId)
+		// The provider call ran outside the order lock and may have crossed the checkout deadline.
+		if (installment.sequenceNumber == 1 && session.status == PaymentSessionStatus.CREATED) {
+			order.requirePaymentCanStart(clock.now())
+		}
 		if (session.externalTransactionId == transactionId &&
 			(session.status == PaymentSessionStatus.SUCCEEDED || session.status == PaymentSessionStatus.DECLINED)
 		) {

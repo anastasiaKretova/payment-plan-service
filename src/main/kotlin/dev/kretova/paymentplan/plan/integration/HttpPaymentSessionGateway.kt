@@ -51,12 +51,13 @@ class HttpPaymentSessionGateway private constructor(
 	}
 
 	override fun start(command: StartPaymentSessionCommand): StartedPaymentSession {
+		val retryLimit = if (command.paymentMethodId == null) 0 else startRetries
 		var retriesUsed = 0
 		while (true) {
 			try {
 				return startOnce(command)
 			} catch (exception: ResourceAccessException) {
-				if (retriesUsed >= startRetries) {
+				if (retriesUsed >= retryLimit) {
 					throw unavailable(exception)
 				}
 				retriesUsed += 1

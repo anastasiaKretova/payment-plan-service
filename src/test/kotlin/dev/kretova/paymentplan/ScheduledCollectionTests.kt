@@ -1,27 +1,27 @@
 package dev.kretova.paymentplan
 
-import dev.kretova.paymentplan.common.time.Clock
 import dev.kretova.paymentplan.order.application.CreateOrderCommand
 import dev.kretova.paymentplan.order.application.CreateOrderService
 import dev.kretova.paymentplan.plan.application.ActivatePaymentPlanService
+import dev.kretova.paymentplan.plan.application.ClaimDueInstallmentsService
 import dev.kretova.paymentplan.plan.application.CollectDueInstallmentsService
 import dev.kretova.paymentplan.plan.application.PaymentResult
+import dev.kretova.paymentplan.plan.application.ReconcilePaymentSessionsService
 import dev.kretova.paymentplan.plan.application.RecordPaymentSessionResultService
+import dev.kretova.paymentplan.plan.application.SelectPaymentPlanService
 import dev.kretova.paymentplan.plan.domain.InstallmentStatus
 import dev.kretova.paymentplan.plan.domain.PaymentPlanRepository
 import dev.kretova.paymentplan.plan.domain.PaymentPlanStatus
+import dev.kretova.paymentplan.plan.domain.PaymentSessionCursor
 import dev.kretova.paymentplan.plan.domain.PaymentSessionRepository
 import dev.kretova.paymentplan.plan.domain.PaymentSessionStatus
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
-import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
-import org.springframework.context.annotation.Primary
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockMvc
@@ -39,16 +39,23 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertFailsWith
 
-@SpringBootTest(properties = ["payment.collection.scheduler-initial-delay=PT1H"])
+@SpringBootTest(properties = [
+	"payment.collection.scheduler-initial-delay=PT1H",
+	"payment.reconciliation.scheduler-initial-delay=PT1H",
+	"order.expiration.initial-delay=PT1H",
+])
 @AutoConfigureMockMvc
 @Testcontainers
-@Import(ScheduledCollectionClockConfiguration::class)
+@Import(TestClockConfiguration::class)
 class ScheduledCollectionTests {
-	@Autowired private lateinit var clock: ScheduledCollectionClock
+	@Autowired private lateinit var clock: TestClock
+	@Autowired private lateinit var selectPaymentPlanService: SelectPaymentPlanService
 	@Autowired private lateinit var createOrderService: CreateOrderService
 	@Autowired private lateinit var activatePaymentPlanService: ActivatePaymentPlanService
 	@Autowired private lateinit var recordPaymentSessionResultService: RecordPaymentSessionResultService
 	@Autowired private lateinit var collectDueInstallmentsService: CollectDueInstallmentsService
+	@Autowired private lateinit var claimDueInstallmentsService: ClaimDueInstallmentsService
+	@Autowired private lateinit var reconciliation: ReconcilePaymentSessionsService
 	@Autowired private lateinit var paymentPlanRepository: PaymentPlanRepository
 	@Autowired private lateinit var paymentSessionRepository: PaymentSessionRepository
 	@Autowired private lateinit var jdbcTemplate: JdbcTemplate
@@ -145,6 +152,61 @@ class ScheduledCollectionTests {
 	}
 
 	@Test
+	fun `reconciliation skips manual created sessions before and after the cursor`() {
+		fun newPlan(shopId: String) = createOrderService.execute(
+			CreateOrderCommand(shopId, "customer", BigDecimal("100.00"), "RUB"),
+		).plans.first().id
+
+		clock.current = Instant.parse("2026-09-29T10:00:00Z")
+		val first = activatePaymentPlanService.execute(newPlan("automatic"))
+		recordPaymentSessionResultService.execute(
+			"local-callback-token", first.transactionId, PaymentResult.Succeeded("card"),
+		)
+		clock.current = Instant.parse("2026-10-12T23:00:00Z")
+		selectPaymentPlanService.execute(newPlan("manual-before"))
+		clock.current = clock.current.plusSeconds(1)
+		val automatic = claimDueInstallmentsService.execute(1).single()
+		clock.current = clock.current.plusSeconds(1)
+		selectPaymentPlanService.execute(newPlan("manual-between"))
+		clock.current = clock.current.plusSeconds(1)
+		val pending = activatePaymentPlanService.execute(newPlan("pending"))
+
+		val cutoff = clock.current.plusSeconds(60)
+		fun page(after: PaymentSessionCursor?) =
+			paymentSessionRepository.findForReconciliation(cutoff, batchSize = 1, after = after)
+
+		val firstPage = page(null).single()
+		assertEquals(automatic.sessionId, firstPage.id)
+		assertEquals(PaymentSessionStatus.CREATED, firstPage.status)
+		val secondPage = page(PaymentSessionCursor(firstPage.createdAt, firstPage.id)).single()
+		assertEquals(pending.transactionId, secondPage.transactionId)
+		assertEquals(PaymentSessionStatus.PENDING, secondPage.status)
+		assertEquals(emptyList(), page(PaymentSessionCursor(secondPage.createdAt, secondPage.id)))
+	}
+
+	@Test
+	fun `reconciliation pages through automatic attempts interrupted before provider response`() {
+		clock.current = Instant.parse("2026-09-29T10:00:00Z")
+		repeat(3) { index ->
+			val created = createOrderService.execute(
+				CreateOrderCommand("shop-recover-$index", "customer-recover", BigDecimal("100.00"), "RUB"),
+			)
+			val first = activatePaymentPlanService.execute(created.plans.first().id)
+			recordPaymentSessionResultService.execute(
+				"local-callback-token", first.transactionId, PaymentResult.Succeeded("card-recover"),
+			)
+		}
+		clock.current = Instant.parse("2026-10-12T23:00:00Z")
+		val claims = claimDueInstallmentsService.execute(100)
+		assertEquals(3, claims.size)
+		clock.current = clock.current.plusSeconds(60)
+		repeat(3) { assertEquals(1, reconciliation.execute(batchSize = 1)) }
+		for (claim in claims) {
+			assertEquals(PaymentSessionStatus.PENDING, paymentSessionRepository.requireById(claim.sessionId).status)
+		}
+	}
+
+	@Test
 	fun `collects an unpaid installment after its due date`() {
 		clock.current = Instant.parse("2026-09-29T10:00:00Z")
 		val created = createOrderService.execute(
@@ -199,16 +261,4 @@ class ScheduledCollectionTests {
 			)
 		}
 	}
-}
-
-class ScheduledCollectionClock : Clock {
-	var current: Instant = Instant.parse("2026-09-29T10:00:00Z")
-	override fun now(): Instant = current
-}
-
-@TestConfiguration(proxyBeanMethods = false)
-class ScheduledCollectionClockConfiguration {
-	@Bean
-	@Primary
-	fun scheduledCollectionClock(): ScheduledCollectionClock = ScheduledCollectionClock()
 }

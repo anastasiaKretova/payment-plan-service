@@ -73,11 +73,14 @@
 - Scheduler isolation pushed as 2a2b52b. Added OpenAPI validation for NUL in customerId, externalId, transactionId and paymentMethodId, plus a 255-character transactionId limit. Invalid input returns 400. Missing, empty and incorrect callback tokens return 401 with INVALID_PAYMENT_CALLBACK_TOKEN. OpenAPI describes both first and automatic payments.
 - The HTTP adapter rejects invalid provider IDs. A local HTTP test with PostgreSQL verified 502 for a 256-character or NUL-containing transactionId and a successful retry at 255 characters with the same idempotency key. All 77 tests passed.
 
-## In progress
-- Discuss recovery of persistent CREATED sessions. No changes to retry or expiry behavior yet.
+## Manual first-payment retries
+- First payment now requires a manual retry after an unanswered start. No immediate or background replay. A retry reuses the same session until the original order deadline. A late start response cannot change CREATED to PENDING or return a redirect. PENDING can finish after the deadline. The provider must require interactive confirmation for the first charge.
+- V3 restores consumed expiry tasks for NEW orders with a first CREATED session and excludes interactive CREATED rows from the reconciliation index. Stop older instances before starting V3 to prevent a worker from consuming restored tasks or accepting a late response.
+- Added seven PostgreSQL lock contention cases, one exact-deadline check and one direct repository test for mixed reconciliation pages. All 89 tests passed. The clock used by the application is unchanged.
+- Keep SystemClock for the current single-instance setup. Before deploying across hosts, revisit the case where the expiry worker consumes the task for PENDING while a slower callback instance records a decline before its local deadline and leaves the order NEW.
 
 ## Not started
 - Future functionality outside v1 (refunds, cancellation, debtor handling); no implementation authorized yet.
 
 ## Next
-Open review decisions include persistent CREATED sessions, order creation idempotency and visibility of the latest declined payment when polling a plan.
+Discuss idempotency for order creation. Visibility of the latest declined payment when polling a plan is also open.

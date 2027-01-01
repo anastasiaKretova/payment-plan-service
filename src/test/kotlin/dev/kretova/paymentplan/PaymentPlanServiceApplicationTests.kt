@@ -1,5 +1,6 @@
 package dev.kretova.paymentplan
 
+import dev.kretova.paymentplan.common.error.DomainConflictException
 import dev.kretova.paymentplan.common.error.DomainNotFoundException
 import dev.kretova.paymentplan.order.application.CreateOrderCommand
 import dev.kretova.paymentplan.order.application.CreateOrderService
@@ -27,11 +28,15 @@ import dev.kretova.paymentplan.plan.domain.InstallmentId
 import dev.kretova.paymentplan.plan.domain.PaymentPlanRepository
 import dev.kretova.paymentplan.plan.domain.PaymentPlanId
 import dev.kretova.paymentplan.plan.integration.StubPaymentSessionGateway
+import jakarta.persistence.EntityManager
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection
+import org.springframework.core.io.ClassPathResource
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator
+import org.springframework.transaction.annotation.Transactional
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
@@ -100,7 +105,7 @@ class PaymentPlanServiceApplicationTests {
 			String::class.java,
 		)
 
-		assertEquals("2", latestMigration)
+		assertEquals("3", latestMigration)
 	}
 
 	@Test
@@ -234,70 +239,75 @@ class PaymentPlanServiceApplicationTests {
 	}
 
 	@Test
-	fun `reconciliation restarts old created session and checks pending session`() {
+	@Transactional
+	fun `V3 restores a consumed expiry task for a stalled first payment at its original deadline`(
+		@Autowired entityManager: EntityManager,
+	) {
 		val created = createOrderService.execute(
-			CreateOrderCommand(
-				externalId = "shop-order-reconciliation",
-				customerId = "customer-reconciliation",
-				amount = BigDecimal("100.00"),
-				currency = "RUB",
-			),
+			CreateOrderCommand("shop-migration", "customer-migration", BigDecimal("100.00"), "RUB"),
 		)
-		val selected = selectPaymentPlanService.execute(created.plans.first().id)
-		makeSessionOldEnoughForReconciliation(selected.session.id.value)
+		selectPaymentPlanService.execute(created.plans.first().id)
+		val orderId = created.order.id.value
+		entityManager.flush()
+		makeExpirationDue(orderId)
+		assertEquals(1, jdbcTemplate.update("DELETE FROM order_expiration_tasks WHERE order_id = ?", orderId))
 
-		reconcilePaymentSessionsService.execute(batchSize = 100)
+		ResourceDatabasePopulator(ClassPathResource("db/migration/V3__manual_first_payment_retries.sql"))
+			.execute(checkNotNull(jdbcTemplate.dataSource))
 
 		assertEquals(
-			PaymentSessionStatus.PENDING.name,
+			true,
 			jdbcTemplate.queryForObject(
-				"SELECT status FROM payment_sessions WHERE id = ?",
-				String::class.java,
-				selected.session.id.value,
-			),
-		)
-
-		reconcilePaymentSessionsService.execute(batchSize = 100)
-
-		assertEquals(
-			PaymentSessionStatus.PENDING.name,
-			jdbcTemplate.queryForObject(
-				"SELECT status FROM payment_sessions WHERE id = ?",
-				String::class.java,
-				selected.session.id.value,
+				"""SELECT t.execute_at = o.created_at + INTERVAL '30 minutes'
+				   FROM order_expiration_tasks t JOIN orders o ON o.id = t.order_id WHERE o.id = ?""",
+				Boolean::class.java, orderId,
 			),
 		)
 	}
 
 	@Test
-	fun `reconciliation advances past pending sessions when a batch is full`() {
-		val sessionIds = (1..3).map { number ->
-			val created = createOrderService.execute(
-				CreateOrderCommand(
-					externalId = "shop-order-reconciliation-page-$number",
-					customerId = "customer-reconciliation-page-$number",
-					amount = BigDecimal("100.00"),
-					currency = "RUB",
-				),
-			)
-			val selected = selectPaymentPlanService.execute(created.plans.first().id)
-			jdbcTemplate.update(
-				"UPDATE payment_sessions SET created_at = NOW() - INTERVAL '3 hours' WHERE id = ?",
-				selected.session.id.value,
-			)
-			selected.session.id.value
-		}
-
-		repeat(3) { reconcilePaymentSessionsService.execute(batchSize = 1) }
-
-		assertEquals(
-			3,
-			jdbcTemplate.queryForObject(
-				"SELECT COUNT(*) FROM payment_sessions WHERE id IN (?, ?, ?) AND status = 'PENDING'",
-				Int::class.java,
-				*sessionIds.toTypedArray(),
-			),
+	fun `first payment stays created until the customer retries with the same key`() {
+		val created = createOrderService.execute(
+			CreateOrderCommand("shop-manual", "customer-manual", BigDecimal("100.00"), "RUB"),
 		)
+		val planId = created.plans.first().id
+		val session = selectPaymentPlanService.execute(planId).session
+		makeSessionOldEnoughForReconciliation(session.id.value)
+
+		reconcilePaymentSessionsService.execute(batchSize = 100)
+		assertEquals(PaymentSessionStatus.CREATED, paymentSessionRepository.requireById(session.id).status)
+
+		val retry = activatePaymentPlanService.execute(planId)
+		assertEquals(session.id, paymentSessionRepository.getByExternalTransactionId(retry.transactionId).id)
+		assertEquals(PaymentSessionStatus.PENDING, retry.paymentStatus)
+	}
+
+	@Test
+	fun `created first payment cannot be retried or recorded after the deadline and does not block expiry`() {
+		val created = createOrderService.execute(
+			CreateOrderCommand("shop-expired", "customer-expired", BigDecimal("100.00"), "RUB"),
+		)
+		val planId = created.plans.first().id
+		val session = selectPaymentPlanService.execute(planId).session
+		makeExpirationDue(created.order.id.value)
+		makeSessionOldEnoughForReconciliation(session.id.value)
+
+		val retry = assertFailsWith<DomainConflictException> { selectPaymentPlanService.execute(planId) }
+		assertEquals("ORDER_OFFER_EXPIRED", retry.code)
+		val lateResponse = assertFailsWith<DomainConflictException> {
+			recordPaymentSessionService.execute(planId, session.id, "late-response")
+		}
+		assertEquals("ORDER_OFFER_EXPIRED", lateResponse.code)
+
+		expireOrdersService.execute(batchSize = 100)
+		assertEquals(OrderStatus.EXPIRED, getOrderService.execute(created.order.id).status)
+		assertEquals(0, expirationTaskCount(created.order.id.value))
+		assertFailsWith<DomainConflictException> { selectPaymentPlanService.execute(planId) }
+		assertFailsWith<DomainConflictException> {
+			recordPaymentSessionService.execute(planId, session.id, "late-response")
+		}
+		reconcilePaymentSessionsService.execute(batchSize = 100)
+		assertEquals(PaymentSessionStatus.CREATED, paymentSessionRepository.requireById(session.id).status)
 	}
 
 	private fun makeExpirationDue(orderId: java.util.UUID) {

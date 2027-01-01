@@ -11,6 +11,7 @@ import dev.kretova.paymentplan.plan.domain.PaymentPlanStatus
 import dev.kretova.paymentplan.plan.domain.PaymentSession
 import dev.kretova.paymentplan.plan.domain.PaymentSessionId
 import dev.kretova.paymentplan.plan.domain.PaymentSessionRepository
+import dev.kretova.paymentplan.plan.domain.PaymentSessionStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
@@ -39,12 +40,13 @@ class SelectPaymentPlanService(
 		} else {
 			null
 		}
+		val now = clock.now()
+		if (inProgressSession?.status != PaymentSessionStatus.PENDING) {
+			order.requirePaymentCanStart(now)
+		}
 		if (inProgressSession != null) {
 			return SelectedPaymentPlan(order, target, inProgressSession)
 		}
-
-		val now = clock.now()
-		order.requirePaymentCanStart(now)
 
 		val selected = if (target.status == PaymentPlanStatus.SELECTED) {
 			target

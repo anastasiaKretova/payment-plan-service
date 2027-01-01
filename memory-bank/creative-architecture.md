@@ -12,8 +12,8 @@
 
 - Order is created as NEW. `expiresAt` is derived from persisted `createdAt + 30 minutes`; it is not stored separately.
 - APPROVED means the first installment of the selected plan was collected successfully.
-- EXPIRED means the checkout window ended with no successful or still-in-progress first-payment session.
-- A collection attempt that started before expiry may finish after the deadline. At the deadline, the one-shot expiry task hands responsibility to an in-progress session. Its eventual success approves the Order; its eventual decline expires the Order.
+- EXPIRED means the checkout window ended without a successful or PENDING first payment. A first session left in CREATED cannot prevent expiry.
+- A first payment recorded as PENDING before the deadline can finish later. Success approves the order and decline after the deadline expires it.
 - APPROVED and EXPIRED are terminal in v1. Completing the later plan does not rewrite Order history.
 
 ### PaymentPlan
@@ -30,7 +30,7 @@
 
 - Installment is the obligation/schedule row; PaymentSession is one request/session in the neighboring payment service.
 - One Installment has many sessions. A first-payment decline leaves its installment SCHEDULED while the plan is SELECTED. For later automatic payments on an ACTIVE plan, a definite decline will mark the installment OVERDUE; only a successful session changes SCHEDULED/OVERDUE to PAID.
-- PaymentSession lifecycle: `CREATED → PENDING → SUCCEEDED | DECLINED`. Unknown external outcomes remain PENDING and reuse that session's UUID/idempotency key.
+- PaymentSession lifecycle covers CREATED → PENDING → SUCCEEDED or DECLINED. A missing start response leaves CREATED. Only automatic attempts are recovered in the background. First payments require customer confirmation through a redirect.
 
 ## Components and packages
 
@@ -148,15 +148,15 @@ JPA records store amount and currency as ordinary columns and map them to/from d
 - This is a PostgreSQL-backed work queue, not Order business state. `execute_at` is the persisted operational deadline even though the public `expiresAt` value remains derived from Order creation time.
 - Insert the task in the same transaction as the Order. Only the expiry worker locks and deletes expiry tasks; callbacks lock Order but never the task, avoiding opposite lock order and deadlocks.
 - Index `execute_at`; workers claim only due rows in bounded batches with `FOR UPDATE SKIP LOCKED`.
-- If no first-payment session is CREATED/PENDING, expiry uses a conditional `NEW → EXPIRED` update and removes the task.
-- If a first-payment session is in progress, remove the expiry task without expiring Order. Responsibility moves to callback/reconciliation: late success approves Order and late decline expires it.
+- Without a PENDING first payment, expire a due NEW order and remove the task. An interactive CREATED session stays in history.
+- If the first payment is PENDING, consume the task and let the callback or reconciliation finalize the order.
 - Do not scan a large portion of `orders`, and do not add an Order expiry-scan index before this worker exists.
 - An external delayed-message broker is unnecessary in v1: it would additionally require transaction-outbox delivery and idempotent handling, while reliable cancellation of an already published delayed message cannot be assumed.
 
 ## Transaction and concurrency boundaries
 
 - Never keep a DB transaction open during a network call.
-- Activation selection locks the parent Order. Creating any new PaymentSession requires it to be NEW/unexpired; replaying an already-created session remains valid after the deadline. Selecting a draft changes it to SELECTED before any payment session is created. A second plan cannot be selected while one is SELECTED/ACTIVE.
+- Activation locks the parent order and enforces the deadline before starting or resuming CREATED and again before recording PENDING. The same SELECTED plan and session key are reused on user retry. Only PENDING can be replayed after the deadline.
 - A partial unique index on `payment_plans(order_id)` for SELECTED/ACTIVE/COMPLETED rows is the implemented database backstop. DRAFT inserts do not enter this index, so its write/storage cost is bounded to at most one small entry per selected order.
 - Asynchronous successful-payment finalization must write PAID + APPROVED + ACTIVE + REJECTED atomically.
 - The partial unique SELECTED/ACTIVE index is the final database guard; constraint violations become a domain conflict.
@@ -172,12 +172,12 @@ JPA records store amount and currency as ordinary columns and map them to/from d
 - Success finalization is one short transaction: session PENDING → SUCCEEDED, installment SCHEDULED → PAID, Order NEW → APPROVED, and selected plan SELECTED → ACTIVE while sibling drafts become REJECTED. The expiry worker later consumes any task that has not already handed responsibility to this session.
 - A definite failure always changes the session PENDING → DECLINED. Before the deadline, only the same SELECTED plan may create another session. At or after the deadline, the same transaction also changes a still-NEW Order to EXPIRED.
 - Repeated identical terminal callbacks are idempotent; a different terminal result for an already completed session is a conflict.
-- Recovery path: a partial index on `payment_sessions(created_at, id)` contains only CREATED/PENDING rows. A periodic worker reads a bounded batch older than the configured minimum age, using a `(created_at, id)` keyset cursor that advances after every inspected row and wraps at the end. A long-lived PENDING row or a failed neighbor call cannot monopolize the first batch. The cursor is process-local and resets on restart; session state remains durable in PostgreSQL. Network calls run without an open database transaction. CREATED repeats start with the same session idempotency key; PENDING queries status. Terminal rows automatically leave the partial index.
-- A two-second HTTP timeout plus one immediate same-key retry handles short transport failures. The scheduled CREATED replay is still necessary for process crashes before the first call or after the neighbor accepted it but before the response was recorded. Duplicate background delivery is safe because start is idempotent, status GET is read-only, and result finalization is idempotent.
+- Recovery uses a partial (created_at, id) index for PENDING sessions and automatic CREATED attempts. Each bounded scan keeps a fixed minimum-age cutoff and advances a keyset cursor until the last row, then wraps. Network calls run outside database transactions.
+- A first-payment transport error returns 502 without automatic retry. Automatic starts retain one immediate same-key retry by default and background recovery.
 
 - Due collection: a minute worker acts at/after `02:00` in `Europe/Moscow` for ACTIVE-plan SCHEDULED/OVERDUE rows with `dueDate <= today`; it uses the card reference saved after the consented first payment. A definite automatic decline marks the installment OVERDUE, and the next new attempt waits until the next Moscow date; session history enforces at most one new automatic attempt per installment per date. A success marks SCHEDULED/OVERDUE as PAID; the final success also marks the plan COMPLETED. Keep trying daily without a cap until PAID; additional debtor handling is deferred.
-- Order expiry: every minute, claim due rows from `order_expiration_tasks` in bounded batches. Each task is consumed once: expire a still-NEW Order if no first-payment session is CREATED/PENDING; otherwise delete the task and let callback/reconciliation finish the Order. Already terminal Orders simply have their due task removed.
-- PaymentSession recovery: every minute read a bounded indexed batch of CREATED/PENDING sessions older than 30 seconds. Retry CREATED with the same PaymentSession UUID; query PENDING by external transaction id.
+- Order expiry consumes due tasks once. An interactive CREATED session does not block expiry. PENDING hands the final decision to callback or reconciliation.
+- Each minute, check PENDING by transaction ID and restart only automatic CREATED attempts with the same key. The default minimum age is 30 seconds.
 - No internal HTTP endpoint for manually running jobs in v1; tests invoke application use-cases directly.
 
 ## Configuration defaults

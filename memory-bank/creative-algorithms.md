@@ -48,10 +48,10 @@ One transaction:
 
 ### Selection transaction (implemented)
 
-1. Resolve the parent Order id, lock the Order, and require Order NEW with `now < expiresAt`.
+1. Lock the order. Replaying a PENDING payment remains valid after the deadline. Otherwise require NEW and an unexpired offer.
 2. Reload all plans after the lock.
 3. If this plan is already SELECTED, permit only another attempt on this same plan. Otherwise require it to be DRAFT and require no sibling SELECTED/ACTIVE plan.
-4. Persist DRAFT → SELECTED when needed, create a new local PaymentSession in CREATED with a new UUID, and commit. A partial unique index prevents more than one non-terminal session for the installment.
+4. Reuse an existing CREATED session and key. Otherwise persist SELECTED and create a new CREATED session with a fresh UUID. Commit before the provider call.
 
 ### External call (implemented)
 
@@ -60,7 +60,7 @@ Call `PaymentSessionGateway.start` outside the transaction. The HTTP adapter sen
 ### Session-recording transaction (implemented)
 
 1. Lock the parent Order and reload the selected plan and CREATED attempt.
-2. Require the plan still SELECTED and attempt still CREATED.
+2. Before moving a first session from CREATED to PENDING, require SELECTED and recheck the order deadline. If it has passed, withhold the redirect.
 3. Persist the returned transaction id and change the session CREATED → PENDING. Installment #1 remains SCHEDULED.
 4. Return `202 Accepted` with the current plan status, the neighbor's `transactionId` and `redirectUrl`, and the local PaymentSession status observed in the recording transaction. Usually these are SELECTED/PENDING, but a callback can win a repeated-activation race and produce ACTIVE/SUCCEEDED or SELECTED/DECLINED.
 
@@ -68,7 +68,7 @@ The redirect URL is not persisted. Retrying the endpoint requests the same idemp
 
 ### Result finalization (implemented)
 
-- A signed callback/event is the primary result path. A bounded indexed scan of unfinished PaymentSessions is the fallback for crashes, ambiguous create responses, and missing callbacks.
+- An authenticated callback is the primary result path. Reconciliation checks PENDING and restarts only automatic CREATED sessions.
 - Both paths call the same conditional finalizer so duplicate and out-of-order results are harmless.
 - If an activation retry receives the neighbor's original creation response after the callback has already finalized that same PaymentSession, recording the matching `transactionId` is a no-op and returns the current plan. The Order lock serializes recording with finalization; an already terminal session must never be changed back to PENDING.
 - Success atomically marks installment #1 PAID, Order APPROVED, selected plan ACTIVE, and siblings REJECTED. Expiry-task deletion remains owned by the expiry worker to keep lock ordering consistent.
@@ -79,7 +79,7 @@ The redirect URL is not persisted. Retrying the endpoint requests the same idemp
 Expiry will have two guards:
 
 - Every activation command checks derived `createdAt + offerTtl` transactionally, so cleanup delay cannot allow a late attempt.
-- A minute scheduler consumes each due durable expiry task once. Without a CREATED/PENDING first-payment session it changes an eligible NEW Order to EXPIRED. With an in-progress session it deletes the task and transfers responsibility to callback/reconciliation.
+- A minute scheduler consumes each due task once. Only PENDING defers order expiry to the payment result. A first CREATED remains historical when the order expires.
 
 Commands derive actionability from the parent Order: only NEW and unexpired Orders can start a new payment session. Once a session has started, crossing the deadline does not invalidate its eventual success or decline.
 
@@ -96,9 +96,9 @@ The chosen flow is implemented:
 
 ## 7. PENDING recovery
 
-For the first payment, a periodic worker selects a bounded batch of old CREATED/PENDING rows through a partial `(created_at, id)` index. It freezes the `createdBefore` eligibility cutoff for each keyset scan, advances a process-local cursor after every inspected row (including failures), and wraps to the beginning after the last row. Freezing the cutoff makes the scan finite even if new sessions keep arriving, so old PENDING sessions are revisited and later rows are not starved. The next scan refreshes the cutoff. The cursor resets on restart; PostgreSQL retains all unfinished sessions. Network calls run without an open database transaction. There is no separate reconciliation-task table.
+A periodic worker selects PENDING sessions and automatic CREATED attempts via a partial (created_at, id) index. A fixed createdBefore cutoff and a keyset cursor bound each scan. At the end, reset the cursor and refresh the cutoff so older unfinished sessions get revisited despite continuous arrivals.
 
-- CREATED repeats neighbor session creation with the same local PaymentSession UUID/idempotency key, then records the returned transaction id.
+- Automatic CREATED retries use the original idempotency key. A first CREATED can only be retried by the user before the order deadline.
 - PENDING asks the neighbor for its current status using the external transaction id.
 - Success and definite decline follow the same finalization service as the authenticated callback.
 - Repeated PENDING or a transient error leaves the session unfinished, so it remains in the partial index for a later check.
@@ -116,7 +116,7 @@ The order-expiration task table is separate from payment reconciliation; unfinis
 - All three policies start on the Moscow purchase date and use exact 14/28-day gaps.
 - Every schedule sum equals Order Money, including uneven division.
 - Invalid currency precision and Order amounts below `1.00` of the selected currency are rejected.
-- First-payment failure never returns the plan to DRAFT: before expiry it permits another attempt on the same SELECTED plan. At the deadline, the worker either expires Order immediately or hands responsibility to an in-progress session; a later decline then expires Order. The plan remains historical SELECTED.
+- A first-payment failure leaves the plan SELECTED. A timeout allows a manual retry with the same key before expiry. A confirmed decline allows a fresh attempt within the checkout window. Only PENDING defers expiration at the deadline.
 - First success atomically produces Order APPROVED, one ACTIVE plan, siblings REJECTED, and installment #1 PAID.
 - Expiry leaves plans DRAFT but prevents activation.
 - Two plans cannot collect first installments concurrently for one Order.

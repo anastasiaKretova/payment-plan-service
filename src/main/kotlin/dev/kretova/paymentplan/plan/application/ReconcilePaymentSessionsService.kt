@@ -59,7 +59,7 @@ class ReconcilePaymentSessionsService(
 
 	private fun reconcile(session: PaymentSession) {
 		when (session.status) {
-			PaymentSessionStatus.CREATED -> restartSession(session)
+			PaymentSessionStatus.CREATED -> restartAutomaticCollection(session)
 			PaymentSessionStatus.PENDING -> reconcilePendingSession(session)
 			PaymentSessionStatus.DECLINED,
 			PaymentSessionStatus.SUCCEEDED,
@@ -67,7 +67,7 @@ class ReconcilePaymentSessionsService(
 		}
 	}
 
-	private fun restartSession(session: PaymentSession) {
+	private fun restartAutomaticCollection(session: PaymentSession) {
 		val plan = paymentPlanRepository.requireByInstallmentId(session.installmentId)
 		val order = orderRepository.requireById(plan.orderId)
 		val installment = plan.getInstallment(session.installmentId)
@@ -79,7 +79,7 @@ class ReconcilePaymentSessionsService(
 				installmentId = installment.id,
 				customerId = order.customerId,
 				money = installment.money,
-				paymentMethodId = if (installment.sequenceNumber == 1) null else plan.paymentMethodId,
+				paymentMethodId = checkNotNull(plan.paymentMethodId) { "Automatic collection requires a saved payment method" },
 			),
 		)
 		recordPaymentSessionService.execute(plan.id, session.id, started.transactionId)

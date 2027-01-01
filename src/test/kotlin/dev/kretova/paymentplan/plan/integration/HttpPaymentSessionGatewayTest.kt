@@ -145,7 +145,31 @@ class HttpPaymentSessionGatewayTest {
 	}
 
 	@Test
-	fun `retries payment session start once with the same idempotency key after transport failure`() {
+	fun `first payment transport failure waits for a manual retry`() {
+		val builder = RestClient.builder()
+		val server = MockRestServiceServer.bindTo(builder).build()
+		val gateway = HttpPaymentSessionGateway(builder, "http://payments.test", startRetries = 1)
+		server.expect(requestTo("http://payments.test/payment-sessions"))
+			.andRespond(withException(IOException("response timeout")))
+
+		val error = assertFailsWith<ExternalServiceException> {
+			gateway.start(
+				StartPaymentSessionCommand(
+					sessionId = PaymentSessionId.new(),
+					orderId = OrderId.new(),
+					planId = PaymentPlanId.new(),
+					installmentId = InstallmentId.new(),
+					customerId = CustomerId("customer-timeout"),
+					money = Money.of(BigDecimal("25.00"), "RUB"),
+				),
+			)
+		}
+		assertEquals("PAYMENT_SERVICE_UNAVAILABLE", error.code)
+		server.verify()
+	}
+
+	@Test
+	fun `retries automatic payment once with the same idempotency key after transport failure`() {
 		val sessionId = PaymentSessionId.new()
 		val restClientBuilder = RestClient.builder()
 		val server = MockRestServiceServer.bindTo(restClientBuilder).build()
@@ -180,6 +204,7 @@ class HttpPaymentSessionGatewayTest {
 				installmentId = InstallmentId.new(),
 				customerId = CustomerId("customer-retry"),
 				money = Money.of(BigDecimal("25.00"), "RUB"),
+				paymentMethodId = "card-retry",
 			),
 		)
 

@@ -7,6 +7,13 @@ import org.springframework.data.repository.query.Param
 import java.time.Instant
 import java.util.UUID
 
+private const val RECONCILIATION_CANDIDATES = """
+	SELECT *
+	FROM payment_sessions
+	WHERE (status = 'PENDING' OR (status = 'CREATED' AND automatic_attempt_date IS NOT NULL))
+	  AND created_at <= :createdBefore
+"""
+
 interface SpringDataPaymentSessionRepository : JpaRepository<PaymentSessionEntity, UUID> {
 	fun findByExternalTransactionId(externalTransactionId: String): PaymentSessionEntity?
 
@@ -35,19 +42,15 @@ interface SpringDataPaymentSessionRepository : JpaRepository<PaymentSessionEntit
 				JOIN installments installment ON installment.id = session.installment_id
 				JOIN payment_plans plan ON plan.id = installment.plan_id
 				WHERE plan.order_id = :orderId
-				  AND session.status IN ('CREATED', 'PENDING')
+				  AND session.status = 'PENDING'
 			)
 		""",
 		nativeQuery = true,
 	)
-	fun existsInProgressByOrderId(@Param("orderId") orderId: UUID): Boolean
+	fun existsPendingByOrderId(@Param("orderId") orderId: UUID): Boolean
 
 	@Query(
-		value = """
-			SELECT *
-			FROM payment_sessions
-			WHERE status IN ('CREATED', 'PENDING')
-			  AND created_at <= :createdBefore
+		value = RECONCILIATION_CANDIDATES + """
 			ORDER BY created_at, id
 			LIMIT :batchSize
 		""",
@@ -59,11 +62,7 @@ interface SpringDataPaymentSessionRepository : JpaRepository<PaymentSessionEntit
 	): List<PaymentSessionEntity>
 
 	@Query(
-		value = """
-			SELECT *
-			FROM payment_sessions
-			WHERE status IN ('CREATED', 'PENDING')
-			  AND created_at <= :createdBefore
+		value = RECONCILIATION_CANDIDATES + """
 			  AND (created_at, id) > (:afterCreatedAt, :afterId)
 			ORDER BY created_at, id
 			LIMIT :batchSize

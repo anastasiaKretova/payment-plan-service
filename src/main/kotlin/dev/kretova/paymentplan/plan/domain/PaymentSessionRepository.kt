@@ -20,7 +20,7 @@ interface PaymentSessionRepository {
 
 	fun findInProgressByInstallmentId(installmentId: InstallmentId): PaymentSession?
 
-	fun existsInProgressByOrderId(orderId: OrderId): Boolean
+	fun existsPendingByOrderId(orderId: OrderId): Boolean
 
 	fun findForReconciliation(
 		createdBefore: Instant,

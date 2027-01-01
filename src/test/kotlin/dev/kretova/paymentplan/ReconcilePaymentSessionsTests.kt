@@ -78,7 +78,7 @@ class ReconcilePaymentSessionsTests {
 			Duration.ofSeconds(30),
 		)
 		val initiallyEligibleCount = jdbcTemplate.queryForObject(
-			"SELECT COUNT(*) FROM payment_sessions WHERE status IN ('CREATED', 'PENDING') AND created_at <= ?",
+			"SELECT COUNT(*) FROM payment_sessions WHERE status = 'PENDING' AND created_at <= ?",
 			Int::class.java,
 			Timestamp.from(startedAt.minusSeconds(30)),
 		)!!

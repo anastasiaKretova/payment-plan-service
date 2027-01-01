@@ -28,11 +28,11 @@ Workflow: **VAN → PLAN → CREATIVE → BUILD → REFLECT**
 ### Core requirements
 - [x] Create a **NEW Order** (`externalId` supplied by the shop, `customerId`, `Money`, `createdAt`; `expiresAt` is computed as `createdAt + 30 minutes`). Order lifecycle: `NEW → APPROVED | EXPIRED`.
 - [x] On order create, generate **three DRAFT PaymentPlans** (full installment schedules); keep all offers (do not delete).
-- [x] A NEW Order gets a durable one-shot task for 30 minutes after creation. Before expiry, the user can select any DRAFT or retry the already SELECTED plan. At timeout, Order becomes EXPIRED unless a first-payment session is already CREATED/PENDING; that session then owns finalization. Plans retain their historical DRAFT/SELECTED states.
+- [x] Each NEW order gets a one-shot expiry task due 30 minutes after creation. Only a first payment in PENDING defers expiry. A customer can retry a CREATED session on the SELECTED plan with the original key until the deadline. A confirmed decline permits a new attempt within the same checkout window. Expiry preserves the historical plan and session states.
 - [x] `POST /plans/{planId}/activate` atomically changes the chosen plan `DRAFT → SELECTED`, then creates the first-payment session with the neighboring payment service and returns that transaction/session to the frontend without waiting for payment completion. At most one SELECTED/ACTIVE plan per order.
 - [x] An authenticated external callback applies the first-payment result. Success atomically marks the session SUCCEEDED, installment PAID, Order APPROVED, selected plan ACTIVE, and sibling drafts REJECTED. Decline leaves installment SCHEDULED and plan SELECTED; at or after the deadline it also expires a still-NEW Order.
-- [x] A durable one-shot expiry worker processes due NEW Orders in bounded `SKIP LOCKED` batches. Without a CREATED/PENDING first-payment session it expires Order; with one it deletes the task and hands finalization to callback/reconciliation.
-- [x] Bounded indexed recovery of old CREATED/PENDING PaymentSessions is the fallback for crashes, ambiguous create responses, and missing callbacks. No separate task table is used. A `(created_at, id)` cursor advances between batches and wraps at the end; its age cutoff stays fixed for each scan so new arrivals cannot starve repeated checks of old PENDING rows. CREATED repeats start with the same idempotency key; PENDING polls the neighbor status.
+- [x] The expiry worker claims due tasks in bounded `SKIP LOCKED` batches and locks each parent order. It expires NEW orders without a PENDING payment and consumes each task once. A PENDING payment leaves finalization to the callback or reconciliation.
+- [x] Reconciliation polls PENDING sessions and retries automatic CREATED sessions with the original key. The query excludes manual CREATED sessions before applying the batch limit. The `(created_at, id)` cursor wraps after the last page and the cutoff remains fixed throughout each scan.
 - [x] Plan completes when all its installments are `PAID`: `ACTIVE → COMPLETED`.
 - [x] **Minute worker from 02:00 Europe/Moscow** scans ACTIVE plans for due `SCHEDULED`/`OVERDUE` installments and creates PaymentSessions using the opaque card reference returned by the neighbor after first-payment success. Installments never become PENDING; success changes SCHEDULED/OVERDUE to PAID. A definite later-payment decline changes SCHEDULED → OVERDUE (or keeps OVERDUE), and the next new attempt waits until the following Moscow date; no more than one new automatic attempt per installment per day. Repeat without a cap until PAID; additional debtor handling is deferred.
 - [x] Generate exactly three immutable DRAFT schedules: 4 × every 14 days, 4 × every 28 days, 6 × every 28 days. The first installment is due on the Moscow order creation date; later dates add the fixed interval. Intervals are fixed days, not calendar months.
@@ -175,7 +175,7 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 - [x] PostgreSQL-backed `order_expiration_tasks`: transactional enqueue, due-time index, bounded one-shot `SKIP LOCKED` worker, and payment-in-progress handoff tests
 - [x] Bounded scan at/after 02:00 Moscow for due SCHEDULED/OVERDUE installments; create durable PaymentSession attempts with saved card reference, retry after later-payment decline on the next Moscow date, and continue daily without a cap until PAID
 - [x] Mark plan COMPLETED when all installments are PAID; keep COMPLETED in the existing chosen-plan index and cover the transition in unit/PostgreSQL tests
-- [x] Fix review bug: guard one automatic PaymentSession per installment per Moscow date with a partial unique database index; keep interactive first-payment retries unrestricted
+- [x] A partial unique index enforces one automatic attempt per installment per Moscow date. Interactive first-payment retries follow the checkout deadline.
 - [x] Fix review bug: freeze reconciliation's age cutoff until the keyset cursor wraps, so continuous new sessions cannot starve old PENDING payments
 - [x] Fix review bug: a repeated activation accepts its already-finalized PaymentSession with the same `transactionId` after a concurrent callback
 - [x] Fix review bug: reject `customerId` longer than the 255-character database column at the generated REST boundary and in the domain
@@ -188,7 +188,7 @@ Daily collect is **not** a public “pay now” API. There is no internal job-tr
 
 ## Testing strategy
 - Unit: Money, split/rounding, Order expiry, status transitions (activate success/failure, later collection, completion)
-- Integration (Testcontainers): create NEW order+drafts, activation requires successful first collection, retry within 30 minutes, Order expiry leaves plans DRAFT/non-actionable, uniqueness of ACTIVE, job collection, and completion
+- PostgreSQL integration tests cover order creation, first payment, manual retry, expiry with DRAFT and SELECTED plans, automatic charges and completion. Concurrency tests verify lock waits during expiry, payment recording, manual retry and finalization. A mixed one-row batch test checks reconciliation on both sides of the cursor.
 - Web: MockMvc on REST (context + testcontainers or `@SpringBootTest`)
 
 ## Challenges and mitigations

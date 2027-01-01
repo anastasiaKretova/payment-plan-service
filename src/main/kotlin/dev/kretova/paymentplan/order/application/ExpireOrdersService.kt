@@ -23,7 +23,7 @@ class ExpireOrdersService(
 
 		orderIds.forEach { orderId ->
 			val order = orderRepository.requireByIdForUpdate(orderId)
-			if (order.status == OrderStatus.NEW && !paymentSessionRepository.existsInProgressByOrderId(orderId)) {
+			if (order.status == OrderStatus.NEW && !paymentSessionRepository.existsPendingByOrderId(orderId)) {
 				orderRepository.save(order.expire(now))
 			}
 			orderExpirationTaskRepository.delete(orderId)

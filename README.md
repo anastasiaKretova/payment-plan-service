@@ -38,6 +38,17 @@ add subsequent changes as new `V…__….sql` files. If an existing database con
 duplicate automatic attempts for the same day, the V2 unique-index migration
 fails; investigate the data instead of deleting it automatically.
 
+### Upgrading from V2 to V3
+
+Stop all older application instances and let in-flight requests finish before
+starting the new version. Keep PostgreSQL running. Start one updated instance
+and let Flyway apply V3 before starting any other updated instances.
+
+V3 restores missing expiration tasks for `NEW` orders with a first payment in
+`CREATED`. An older worker could remove those tasks again. An older activation
+handler could also record a late payment start after the new worker expired
+the order. Use the same application version on all instances sharing the database.
+
 ## Local payment walkthrough
 
 The default `stub` gateway returns a transaction ID and a placeholder redirect
@@ -61,8 +72,9 @@ curl -X POST http://localhost:8080/plans/PLAN_ID/activate
 The plan becomes `SELECTED`. The response includes `payment.transactionId`,
 `payment.status`, and `payment.redirectUrl`. The status may already be terminal
 if a callback arrives during the request. Switching plans after selection is not
-allowed. Calling the endpoint again retries a declined first payment within the
-checkout window without duplicating an unfinished attempt.
+allowed. If the provider times out, retry activation on the same plan within
+the checkout window. This reuses the same session and idempotency key.
+A confirmed decline allows a new attempt with a new key.
 
 Simulate a successful provider callback using the returned `transactionId`:
 
@@ -104,11 +116,15 @@ than preceding installments. The total is preserved. Supported ISO currencies
 have two fractional digits. The minimum order amount is `1.00` in the selected
 currency; the maximum Money amount is `92233720368547758.07`.
 
-The first payment must start within 30 minutes of order creation. A payment
-already in progress may finish later, and its successful result is accepted.
-An expiration task is created with the order and processed after the deadline.
-If payment is still in progress, expiration is resolved when its result arrives.
-Expiration changes the order to `EXPIRED` without resetting the plan to `DRAFT`.
+The checkout window lasts 30 minutes from order creation. First payment requires
+customer confirmation through a redirect. The service records `PENDING` before
+returning the redirect. Until then the session stays `CREATED` and only the
+customer can retry. If the deadline passes first, the service withholds the
+redirect and the expiration worker marks the order `EXPIRED`. The plan stays
+`SELECTED` and the session stays `CREATED` for history.
+
+A `PENDING` first payment may finish after the deadline. The callback or status
+check then approves the order on success or expires it on decline.
 
 Subsequent installments are collected on their due date at or after 02:00 in
 `Europe/Moscow`. A declined installment becomes `OVERDUE` and is retried on the
@@ -131,7 +147,7 @@ not change the container's database or user.
 | `PAYMENT_SERVICE_MODE` | `stub` | `stub` or `http` |
 | `PAYMENT_SERVICE_BASE_URL` | `http://localhost:8090` | Provider URL in HTTP mode |
 | `PAYMENT_SERVICE_REQUEST_TIMEOUT` | `PT2S` | Request timeout |
-| `PAYMENT_SERVICE_START_RETRIES` | `1` | Start retries with the same idempotency key |
+| `PAYMENT_SERVICE_START_RETRIES` | `1` | Immediate transport retries for automatic charges only, using the same idempotency key |
 | `PAYMENT_CALLBACK_TOKEN` | `local-callback-token` | Incoming callback token |
 | `ORDER_EXPIRATION_BATCH_SIZE` | `100` | Expiration task batch size |
 | `ORDER_EXPIRATION_POLL_INTERVAL` | `PT1M` | Expiration polling interval |

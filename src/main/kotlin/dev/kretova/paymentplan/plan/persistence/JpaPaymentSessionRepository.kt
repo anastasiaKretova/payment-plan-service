@@ -55,8 +55,8 @@ class JpaPaymentSessionRepository(
 		springDataRepository.findFirstByInstallmentIdAndStatusIn(installmentId.value, IN_PROGRESS_STATUSES)
 			?.toDomain()
 
-	override fun existsInProgressByOrderId(orderId: OrderId): Boolean =
-		springDataRepository.existsInProgressByOrderId(orderId.value)
+	override fun existsPendingByOrderId(orderId: OrderId): Boolean =
+		springDataRepository.existsPendingByOrderId(orderId.value)
 
 	override fun findForReconciliation(
 		createdBefore: Instant,
