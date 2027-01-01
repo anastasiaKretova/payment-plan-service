@@ -1,10 +1,10 @@
 # Active Context
 
 ## Current Focus
-**BUILD Phase 6 is complete**: Actuator explicitly exposes health with DB component status but no connection details. A dedicated PostgreSQL integration test verifies HTTP 200/UP and 503/DOWN. English README documents startup, environment, fixed draft policies and manual stub callbacks. The user approved commit/push.
+Post-review HTTP startup fix verified and approved for commit and push. The Spring Boot REST client starter supplies RestClient.Builder for the production gateway. HttpPaymentModeTests uses a real server port, PostgreSQL 17 and a local HTTP provider.
 
 ## Status
-Level 3. PLAN and CREATIVE complete. BUILD Phases 1–6 are implemented; Phase 6 commit/push is approved.
+Level 3. PLAN, CREATIVE and BUILD Phases 1–6 complete. Phase 6 was pushed as 166d652.
 
 ## Latest Changes
 - Phase 6: added explicit Actuator health exposure and component visibility with details hidden. `DatabaseHealthTests` verifies a dedicated test database's healthy and unavailable states; targeted Gradle run passed (1 test). Added English README with Compose/IDE startup, configuration defaults, fixed-day schedules, stub callback examples and migration precautions. Per user request, removed the version-scope section. No commit/push performed for this phase.

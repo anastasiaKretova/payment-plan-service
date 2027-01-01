@@ -62,11 +62,13 @@
 
 - Phase 6 complete locally: explicit DB health component exposure without connection details; isolated PostgreSQL UP/DOWN test verifies 200/503. Targeted `DatabaseHealthTests` run passed (1 test). English README covers Compose/IDE startup, env defaults, fixed schedule policies and stub callback walkthrough. Version-scope section removed at the user's request.
 
+- Post-review fix: HttpPaymentModeTests reproduced missing RestClient.Builder before the fix. Added spring-boot-starter-restclient. A full HTTP activation now sends 25 RUB of a 100 RUB order with an idempotency key to a local test provider and returns its transaction ID and redirect. PostgreSQL 17, all 67 tests and bootJar passed.
+
 ## In progress
-- No implementation step in progress. The user approved the Phase 6 commit and push.
+- HTTP startup fix verified and approved for commit and push.
 
 ## Not started
 - Future functionality outside v1 (refunds, cancellation, debtor handling); no implementation authorized yet.
 
 ## Next
-All six planned BUILD phases are implemented. Agree on the next scope before adding functionality.
+Next review finding: inconsistent plan and installment reads during a concurrent callback.
