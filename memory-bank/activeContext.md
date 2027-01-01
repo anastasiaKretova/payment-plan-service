@@ -1,12 +1,13 @@
 # Active Context
 
 ## Current Focus
-Post-review HTTP startup fix verified and approved for commit and push. The Spring Boot REST client starter supplies RestClient.Builder for the production gateway. HttpPaymentModeTests uses a real server port, PostgreSQL 17 and a local HTTP provider.
+Consistent plan reads verified and approved for commit and push. PaymentPlanEntity has an ordered collection mapped by InstallmentEntity.plan. JOIN FETCH loads the full schedule in one statement by plan, order or installment ID. All 69 tests passed.
 
 ## Status
 Level 3. PLAN, CREATIVE and BUILD Phases 1–6 complete. Phase 6 was pushed as 166d652.
 
 ## Latest Changes
+- The HTTP mode startup fix was pushed as 18f37c7. The subsequent JPA refactor changes no schema or API. PaymentPlanReadTests reproduces the former SELECTED/PAID response by committing a callback on a separate connection after the first SELECT.
 - Phase 6: added explicit Actuator health exposure and component visibility with details hidden. `DatabaseHealthTests` verifies a dedicated test database's healthy and unavailable states; targeted Gradle run passed (1 test). Added English README with Compose/IDE startup, configuration defaults, fixed-day schedules, stub callback examples and migration precautions. Per user request, removed the version-scope section. No commit/push performed for this phase.
 - Wrote implementation plan: 6 phases, tables, REST sketch, Testcontainers, no refunds in v1.
 - Locked three fixed-day schedule policies: 4×14 days, 4×28 days, 6×28 days; first installment is due on the purchase/order date.

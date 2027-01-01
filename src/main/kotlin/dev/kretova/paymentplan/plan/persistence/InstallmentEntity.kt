@@ -4,12 +4,14 @@ import dev.kretova.paymentplan.common.money.Money
 import dev.kretova.paymentplan.plan.domain.Installment
 import dev.kretova.paymentplan.plan.domain.InstallmentId
 import dev.kretova.paymentplan.plan.domain.InstallmentStatus
-import dev.kretova.paymentplan.plan.domain.PaymentPlanId
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
+import jakarta.persistence.FetchType
 import jakarta.persistence.Id
+import jakarta.persistence.JoinColumn
+import jakarta.persistence.ManyToOne
 import jakarta.persistence.Table
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -21,8 +23,9 @@ class InstallmentEntity(
 	@Id
 	var id: UUID,
 
-	@Column(name = "plan_id", nullable = false)
-	var planId: UUID,
+	@ManyToOne(fetch = FetchType.LAZY, optional = false)
+	@JoinColumn(name = "plan_id", nullable = false)
+	var plan: PaymentPlanEntity,
 
 	@Column(name = "sequence_number", nullable = false)
 	var sequenceNumber: Int,
@@ -49,9 +52,9 @@ class InstallmentEntity(
 	)
 
 	companion object {
-		fun from(planId: PaymentPlanId, installment: Installment): InstallmentEntity = InstallmentEntity(
+		fun from(plan: PaymentPlanEntity, installment: Installment): InstallmentEntity = InstallmentEntity(
 			id = installment.id.value,
-			planId = planId.value,
+			plan = plan,
 			sequenceNumber = installment.sequenceNumber,
 			amount = installment.money.amount,
 			currency = installment.money.currencyCode,

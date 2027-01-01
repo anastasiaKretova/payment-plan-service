@@ -7,14 +7,9 @@ import java.time.LocalDate
 import java.util.UUID
 
 interface SpringDataInstallmentRepository : JpaRepository<InstallmentEntity, UUID> {
-	fun findAllByPlanIdIn(planIds: Collection<UUID>): List<InstallmentEntity>
-
-	@Query("select installments.planId from InstallmentEntity installments where installments.id = :id")
-	fun findPlanIdByInstallmentId(@Param("id") id: UUID): UUID?
-
 	@Query(
 		value = """
-			SELECT installment.*
+			SELECT installment.id
 			FROM installments installment
 			JOIN payment_plans plan ON plan.id = installment.plan_id
 			WHERE installment.sequence_number > 1
@@ -39,5 +34,5 @@ interface SpringDataInstallmentRepository : JpaRepository<InstallmentEntity, UUI
 	fun findDueForCollection(
 		@Param("throughDate") throughDate: LocalDate,
 		@Param("batchSize") batchSize: Int,
-	): List<InstallmentEntity>
+	): List<UUID>
 }

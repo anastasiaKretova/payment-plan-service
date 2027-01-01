@@ -64,11 +64,13 @@
 
 - Post-review fix: HttpPaymentModeTests reproduced missing RestClient.Builder before the fix. Added spring-boot-starter-restclient. A full HTTP activation now sends 25 RUB of a 100 RUB order with an idempotency key to a local test provider and returns its transaction ID and redirect. PostgreSQL 17, all 67 tests and bootJar passed.
 
+- HTTP startup fix pushed as 18f37c7. The next fix maps plans and installments bidirectionally with cascade persist/merge, ordered by sequence number. All three full-plan reads use JOIN FETCH. The due query locks the same rows and returns IDs only. Both new PostgreSQL tests failed before the change (two statements and SELECTED/PAID) and passed afterward. Full suite: 69 passed.
+
 ## In progress
-- HTTP startup fix verified and approved for commit and push.
+- JPA plan read fix verified and approved for commit and push.
 
 ## Not started
 - Future functionality outside v1 (refunds, cancellation, debtor handling); no implementation authorized yet.
 
 ## Next
-Next review finding: inconsistent plan and installment reads during a concurrent callback.
+Discuss scheduling isolation for expiration, collection and reconciliation.
