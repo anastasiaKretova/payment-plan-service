@@ -10,6 +10,7 @@ class PaymentReconciliationScheduler(
 	@Value("\${payment.reconciliation.batch-size}") private val batchSize: Int,
 ) {
 	@Scheduled(
+		scheduler = "paymentScheduler",
 		fixedDelayString = "\${payment.reconciliation.poll-interval}",
 		initialDelayString = "\${payment.reconciliation.scheduler-initial-delay}",
 	)

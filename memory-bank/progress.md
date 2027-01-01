@@ -66,11 +66,15 @@
 
 - HTTP startup fix pushed as 18f37c7. The next fix maps plans and installments bidirectionally with cascade persist/merge, ordered by sequence number. All three full-plan reads use JOIN FETCH. The due query locks the same rows and returns IDs only. Both new PostgreSQL tests failed before the change (two statements and SELECTED/PAID) and passed afterward. Full suite: 69 passed.
 
+- JPA plan read fix pushed as 8be141f. Added two Spring scheduling tests with a blocked collection service. On the old configuration, expiration stalled. With separate order and payment schedulers, expiration continues and reconciliation runs on the collection thread after release. All 71 tests passed.
+
+- After review, added a test that checks `corePoolSize == 1` on both running Spring schedulers. All three SchedulingTests passed in the targeted run.
+
 ## In progress
-- JPA plan read fix verified and approved for commit and push.
+- None.
 
 ## Not started
 - Future functionality outside v1 (refunds, cancellation, debtor handling); no implementation authorized yet.
 
 ## Next
-Discuss scheduling isolation for expiration, collection and reconciliation.
+No further scheduler changes planned.

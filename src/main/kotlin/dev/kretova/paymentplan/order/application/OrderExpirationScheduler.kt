@@ -10,6 +10,7 @@ class OrderExpirationScheduler(
 	@Value("\${order.expiration.batch-size}") private val batchSize: Int,
 ) {
 	@Scheduled(
+		scheduler = "orderScheduler",
 		fixedDelayString = "\${order.expiration.poll-interval}",
 		initialDelayString = "\${order.expiration.initial-delay}",
 	)
